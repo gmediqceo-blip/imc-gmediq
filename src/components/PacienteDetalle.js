@@ -10,6 +10,7 @@ import SugerenciasIA from './SugerenciasIA';
 import TabNutricionV2 from './TabNutricionV2';
 import EvolucionAntropometrica from './EvolucionAntropometrica';
 import TabCosmetologia from './TabCosmetologia';
+import TabEstetica from './TabEstetica';
 import { Icon, Inicial } from './v2/Icon';
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -161,6 +162,7 @@ export default function PacienteDetalle({ paciente, onVolver, usuario }) {
     { key: 'evolucion', label: 'Evolución', icon: 'trending-up', roles: null },
     { key: 'ejercicio', label: 'Plan de ejercicio', icon: 'dumbbell', roles: ['admin','secretaria','fisioterapeuta'] },
     { key: 'cosmetologia', label: 'Cosmetología', icon: 'sparkles', roles: ['admin','secretaria','cosmetologa'] },
+    { key: 'estetica', label: 'Estética', icon: 'zap', roles: ['admin','medico','cosmetologa'] },
     { key: 'archivos', label: 'Archivos', icon: 'folder', roles: null },
   ];
   const tabs = allTabs.filter(t => !t.roles || t.roles.includes(rol));
@@ -395,6 +397,11 @@ export default function PacienteDetalle({ paciente, onVolver, usuario }) {
         {/* COSMETOLOGÍA */}
         {tab === 'cosmetologia' && (
           <TabCosmetologia paciente={paciente} usuario={usuario} />
+        )}
+
+        {/* ESTÉTICA — fase 1: depilación láser */}
+        {tab === 'estetica' && (
+          <TabEstetica paciente={pacienteFull} usuario={usuario} />
         )}
 
         {/* ARCHIVOS */}
