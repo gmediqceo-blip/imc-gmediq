@@ -12,4 +12,5 @@ drop table if exists public.est_servicios;
 drop table if exists public.est_lineas;
 drop function if exists public.est_sesion_validar();
 drop function if exists public.est_alerta_validar();
+drop function if exists public.est_consent_validar();
 commit;

@@ -9,9 +9,10 @@
 // VERSIÓN DE PRUEBA: el texto del consentimiento y la clasificación de alertas
 // son provisionales, pendientes de aprobación de dirección médica.
 // ════════════════════════════════════════════════════════════════════════
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from './v2/Icon';
+import { LOGO_SRC } from './Documentos';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#7C8DA1',
@@ -113,23 +114,56 @@ function Casillas({ opciones, valor, onChange }) {
   );
 }
 
-// Firma con el dedo o el mouse.
-function Firma({ onChange }) {
-  const ref = useRef(null);
-  const dib = useRef(false);
-  const pos = e => { const r = ref.current.getBoundingClientRect(); return [(e.clientX - r.left) * (ref.current.width / r.width), (e.clientY - r.top) * (ref.current.height / r.height)]; };
-  const ini = e => { e.preventDefault(); dib.current = true; const c = ref.current.getContext('2d'); const [x, y] = pos(e); c.beginPath(); c.moveTo(x, y); };
-  const mov = e => { if (!dib.current) return; e.preventDefault(); const c = ref.current.getContext('2d'); c.lineWidth = 2.2; c.lineCap = 'round'; c.strokeStyle = B.navy; const [x, y] = pos(e); c.lineTo(x, y); c.stroke(); };
-  const fin = () => { if (!dib.current) return; dib.current = false; onChange(ref.current.toDataURL('image/png')); };
-  const limpiar = () => { const c = ref.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); onChange(''); };
-  return (
-    <div>
-      <canvas ref={ref} width={600} height={170} onPointerDown={ini} onPointerMove={mov} onPointerUp={fin} onPointerLeave={fin}
-        style={{ width: '100%', height: 170, border: `1.5px dashed ${B.gray}`, borderRadius: 10, touchAction: 'none', background: B.grayLt, display: 'block' }} />
-      <button type="button" onClick={limpiar} style={{ ...btn('sec'), minHeight: 32, marginTop: 6, fontSize: 12 }}>Borrar firma</button>
-    </div>
-  );
+const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Abre el consentimiento en una ventana nueva, listo para imprimir y firmar a mano.
+function imprimirConsentimiento({ paciente, texto, version, zonas, nombre, cedula, profesional }) {
+  const w = window.open('', '_blank');
+  if (!w) return false;
+  const parrafos = texto.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('');
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Consentimiento · ${esc(nombre)}</title>
+<style>
+  @page { size: A4; margin: 18mm; }
+  body { font-family: 'Poppins', Arial, sans-serif; color: #0B1F3B; font-size: 11.5pt; line-height: 1.55; margin: 0; }
+  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0B1F3B; padding-bottom: 10px; margin-bottom: 16px; }
+  header img { height: 54px; }
+  header div { text-align: right; font-size: 9.5pt; color: #4B647A; }
+  h1 { font-size: 14pt; margin: 0 0 12px; }
+  .datos { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; font-size: 10.5pt; margin-bottom: 14px; }
+  .zonas { border: 1px solid #C3CCD6; border-radius: 6px; padding: 8px 12px; margin: 12px 0; font-size: 10.5pt; }
+  .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 64px; page-break-inside: avoid; }
+  .firmas div { border-top: 1px solid #0B1F3B; padding-top: 6px; font-size: 10pt; }
+  .barra { margin: 16px 0; text-align: center; }
+  .barra button { background: #C9A86A; color: #0B1F3B; border: none; border-radius: 6px; padding: 9px 26px; font-weight: 700; font-size: 13px; cursor: pointer; }
+  @media print { .barra { display: none; } }
+</style></head><body>
+<div class="barra"><button onclick="window.print()">Imprimir</button></div>
+<header><img src="${LOGO_SRC}" alt="IMC"><div>Instituto Metabólico Corporal<br>Versión del documento: ${esc(version)}</div></header>
+<h1>Consentimiento informado · Depilación láser</h1>
+<div class="datos">
+  <div><strong>Paciente:</strong> ${esc(nombre)}</div><div><strong>Cédula:</strong> ${esc(cedula || '________________')}</div>
+  <div><strong>Historia clínica:</strong> ${esc(paciente.historia_clinica || '—')}</div><div><strong>Fecha:</strong> ${esc(fmtDate(hoy()))}</div>
+</div>
+${parrafos}
+<div class="zonas"><strong>Zonas autorizadas:</strong> ${esc(zonas.join(', '))}</div>
+<div class="firmas">
+  <div><strong>Firma del paciente</strong><br>${esc(nombre)}<br>C.C.: ${esc(cedula || '')}</div>
+  <div><strong>Firma del profesional</strong><br>${esc(profesional || '')}<br>C.C.:</div>
+</div>
+</body></html>`);
+  w.document.close();
+  return true;
 }
+
+const subirEscaneado = async (pacienteId, archivo) => {
+  const limpio = archivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const ruta = `consentimientos/${pacienteId}/${Date.now()}_${limpio}`;
+  const { error } = await supabase.storage.from('expedientes').upload(ruta, archivo, { cacheControl: '3600', upsert: false });
+  if (error) throw error;
+  return { archivo_path: ruta, archivo_nombre: archivo.name };
+};
+const TIPOS_ARCHIVO = 'image/*,application/pdf';
+const MAX_ARCHIVO = 10 * 1024 * 1024;
 
 export default function TabEstetica({ paciente, usuario }) {
   const rol = usuario?.rol;
@@ -261,10 +295,10 @@ export default function TabEstetica({ paciente, usuario }) {
 
       {clinico && paso(2, 'Consentimiento de depilación láser',
         !!consent,
-        consent ? `Firmado por ${consent.nombre_firmante} el ${fmtDate(consent.firmado_en)} · versión ${consent.version} · ${consent.zonas.length} zona${consent.zonas.length !== 1 ? 's' : ''}` : 'Se firma en pantalla. Sin consentimiento no se registran sesiones.',
+        consent ? `Firmado ${consent.modalidad === 'papel' ? 'en papel ' : ''}por ${consent.nombre_firmante} el ${fmtDate(consent.firmado_en)} · versión ${consent.version} · ${consent.zonas.length} zona${consent.zonas.length !== 1 ? 's' : ''} · ${consent.archivo_path ? 'con documento escaneado' : 'sin documento escaneado'}` : 'Se imprime, se firma a mano y se registra aquí. Sin consentimiento no se registran sesiones.',
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {consent && <button onClick={() => setModal({ tipo: 'verConsent', consent })} style={btn('sec')}>Ver</button>}
-          <button onClick={() => setModal({ tipo: 'consent' })} disabled={!d.ficha} style={{ ...btn(consent ? 'sec' : 'pri'), opacity: d.ficha ? 1 : .5 }}>{consent ? 'Firmar de nuevo' : 'Tomar consentimiento'}</button>
+          <button onClick={() => setModal({ tipo: 'consent' })} disabled={!d.ficha} style={{ ...btn(consent ? 'sec' : 'pri'), opacity: d.ficha ? 1 : .5 }}>{consent ? 'Registrar uno nuevo' : 'Imprimir y registrar'}</button>
         </div>)}
 
       {paso(3, 'Plan de tratamiento',
@@ -335,15 +369,8 @@ export default function TabEstetica({ paciente, usuario }) {
 
       {modal?.tipo === 'ficha' && <ModalFicha paciente={paciente} previa={d.ficha} alertas={d.alertas} linea={d.linea} onCerrar={() => setModal(null)} onListo={n => { setModal(null); showToast(n ? `Ficha guardada · ${n} alerta${n !== 1 ? 's' : ''} creada${n !== 1 ? 's' : ''}` : 'Ficha guardada'); cargar(); }} />}
       {modal?.tipo === 'alerta' && <ModalAlerta paciente={paciente} linea={d.linea} onCerrar={() => setModal(null)} onListo={() => { setModal(null); showToast('Alerta creada'); cargar(); }} />}
-      {modal?.tipo === 'consent' && <ModalConsent paciente={paciente} linea={d.linea} servicios={d.servicios} onCerrar={() => setModal(null)} onListo={() => { setModal(null); showToast('Consentimiento firmado'); cargar(); }} />}
-      {modal?.tipo === 'verConsent' && (
-        <Modal titulo={`Consentimiento · versión ${modal.consent.version}`} onCerrar={() => setModal(null)}>
-          <pre style={{ whiteSpace: 'pre-wrap', fontFamily: FUENTE, fontSize: 12.5, lineHeight: 1.6, margin: 0 }}>{modal.consent.texto}</pre>
-          <p style={{ fontSize: 13, margin: '14px 0 6px' }}><strong>Zonas:</strong> {modal.consent.zonas.join(', ')}</p>
-          <p style={{ fontSize: 13, margin: '0 0 8px' }}><strong>Firma de {modal.consent.nombre_firmante}</strong>{modal.consent.cedula_firmante ? ` · C.C. ${modal.consent.cedula_firmante}` : ''} · {fmtDate(modal.consent.firmado_en)}</p>
-          <img src={modal.consent.firma_paciente} alt="Firma del paciente" style={{ maxWidth: '100%', border: `1px solid ${B.grayMd}`, borderRadius: 8 }} />
-        </Modal>
-      )}
+      {modal?.tipo === 'consent' && <ModalConsent paciente={paciente} usuario={usuario} linea={d.linea} servicios={d.servicios} onCerrar={() => setModal(null)} onListo={() => { setModal(null); showToast('Consentimiento registrado'); cargar(); }} />}
+      {modal?.tipo === 'verConsent' && <ModalVerConsent paciente={paciente} usuario={usuario} consent={modal.consent} clinico={clinico} onCerrar={() => setModal(null)} onCambio={() => { setModal(null); showToast('Documento escaneado guardado'); cargar(); }} onError={m => showToast(m, B.red)} />}
       {modal?.tipo === 'plan' && <ModalPlan paciente={paciente} linea={d.linea} servicios={d.servicios} consent={consent} precioDe={precioDe} onCerrar={() => setModal(null)} onListo={() => { setModal(null); showToast('Plan creado'); cargar(); }} />}
       {modal?.tipo === 'sesion' && <ModalSesion paciente={paciente} plan={plan} numero={hechas + 1} previa={ultima} alertas={activas} onCerrar={() => setModal(null)} onListo={() => { setModal(null); showToast('Sesión registrada'); cargar(); }} />}
     </div>
@@ -510,42 +537,104 @@ function ModalAlerta({ paciente, linea, onCerrar, onListo }) {
   );
 }
 
-function ModalConsent({ paciente, linea, servicios, onCerrar, onListo }) {
+function ModalConsent({ paciente, usuario, linea, servicios, onCerrar, onListo }) {
   const [zonas, setZonas] = useState({});
   const [nombre, setNombre] = useState(`${paciente.nombre || ''} ${paciente.apellido || ''}`.trim());
   const [cedula, setCedula] = useState(paciente.cedula || '');
-  const [firma, setFirma] = useState('');
-  const [acepta, setAcepta] = useState(false);
+  const [firmado, setFirmado] = useState(false);
+  const [archivo, setArchivo] = useState(null);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
-  const guardar = async () => {
-    const z = servicios.filter(s => zonas[s.id]).map(s => s.nombre);
-    if (!z.length) return setError('Marca al menos una zona.');
+  const elegidas = servicios.filter(s => zonas[s.id]).map(s => s.nombre);
+  const profesional = `${usuario?.nombre || ''} ${usuario?.apellido || ''}`.trim();
+
+  const imprimir = () => {
+    if (!elegidas.length) return setError('Marca al menos una zona antes de imprimir.');
     if (!nombre.trim()) return setError('Escribe el nombre de quien firma.');
-    if (!acepta) return setError('La paciente debe confirmar que leyó el documento.');
-    if (!firma) return setError('Falta la firma.');
-    setGuardando(true);
-    const { error: e } = await supabase.from('est_consentimientos').insert([{ paciente_id: paciente.id, linea_id: linea.id, version: VERSION_CONSENT, texto: TEXTO_CONSENT, zonas: z, firma_paciente: firma, nombre_firmante: nombre.trim(), cedula_firmante: cedula.trim() || null }]);
+    setError('');
+    if (!imprimirConsentimiento({ paciente, texto: TEXTO_CONSENT, version: VERSION_CONSENT, zonas: elegidas, nombre: nombre.trim(), cedula: cedula.trim(), profesional })) setError('El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes para este sitio.');
+  };
+  const guardar = async () => {
+    if (!elegidas.length) return setError('Marca al menos una zona.');
+    if (!nombre.trim()) return setError('Escribe el nombre de quien firma.');
+    if (!firmado) return setError('Confirma que la paciente firmó el documento impreso.');
+    if (archivo && archivo.size > MAX_ARCHIVO) return setError('El archivo pesa más de 10 MB.');
+    setGuardando(true); setError('');
+    let adjunto = {};
+    try { if (archivo) adjunto = await subirEscaneado(paciente.id, archivo); }
+    catch (e) { setGuardando(false); return setError('No se pudo subir el archivo: ' + e.message); }
+    const { error: e } = await supabase.from('est_consentimientos').insert([{ paciente_id: paciente.id, linea_id: linea.id, version: VERSION_CONSENT, texto: TEXTO_CONSENT, zonas: elegidas, modalidad: 'papel', nombre_firmante: nombre.trim(), cedula_firmante: cedula.trim() || null, ...adjunto }]);
     if (e) { setGuardando(false); return setError('Error: ' + e.message); }
     onListo();
   };
   return (
     <Modal titulo="Consentimiento informado · Depilación láser" onCerrar={onCerrar}>
-      <pre style={{ whiteSpace: 'pre-wrap', fontFamily: FUENTE, fontSize: 12.5, lineHeight: 1.6, margin: 0, maxHeight: 260, overflowY: 'auto', background: B.grayLt, border: `1px solid ${B.grayMd}`, borderRadius: 10, padding: 14 }}>{TEXTO_CONSENT}</pre>
-      <p style={{ margin: '16px 0 8px', fontSize: 13, fontWeight: 600 }}>Zonas autorizadas</p>
+      <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600 }}>1 · Zonas autorizadas</p>
       <Casillas opciones={servicios.map(s => [s.id, s.nombre])} valor={zonas} onChange={setZonas} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 14 }}>
         <label style={lbl}>Nombre de quien firma<input style={input} value={nombre} onChange={e => setNombre(e.target.value)} /></label>
         <label style={lbl}>Cédula<input style={input} value={cedula} onChange={e => setCedula(e.target.value)} /></label>
       </div>
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, minHeight: 36, margin: '10px 0' }}><input type="checkbox" checked={acepta} onChange={e => setAcepta(e.target.checked)} style={{ width: 18, height: 18 }} /> Leí el documento, entendí su contenido y acepto.</label>
-      <p style={{ margin: '0 0 6px', fontSize: 13, fontWeight: 600 }}>Firma</p>
-      <Firma onChange={setFirma} />
+
+      <p style={{ margin: '18px 0 8px', fontSize: 13, fontWeight: 600 }}>2 · Imprimir y firmar a mano</p>
+      <button type="button" onClick={imprimir} style={btn('oro')}><Icon name="printer" size={16} color={B.navy} /> Imprimir documento</button>
+      <details style={{ marginTop: 10 }}>
+        <summary style={{ fontSize: 12.5, color: B.teal, cursor: 'pointer' }}>Ver el texto que se imprime</summary>
+        <pre style={{ whiteSpace: 'pre-wrap', fontFamily: FUENTE, fontSize: 12.5, lineHeight: 1.6, margin: '8px 0 0', background: B.grayLt, border: `1px solid ${B.grayMd}`, borderRadius: 10, padding: 14 }}>{TEXTO_CONSENT}</pre>
+      </details>
+
+      <p style={{ margin: '18px 0 8px', fontSize: 13, fontWeight: 600 }}>3 · Registrar</p>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, minHeight: 36 }}><input type="checkbox" checked={firmado} onChange={e => setFirmado(e.target.checked)} style={{ width: 18, height: 18 }} /> La paciente leyó y firmó el documento impreso.</label>
+      <label style={{ ...lbl, marginTop: 10 }}>Documento firmado, escaneado o en foto (opcional)
+        <input type="file" accept={TIPOS_ARCHIVO} onChange={e => setArchivo(e.target.files[0] || null)} style={{ ...input, padding: 8, height: 'auto' }} />
+      </label>
+      <p style={{ fontSize: 11.5, color: B.teal, margin: '4px 0 0' }}>Puedes subirlo ahora o después. El original en papel se archiva en la clínica.</p>
       {error && <p style={{ color: B.red, fontSize: 13, fontWeight: 600 }}>{error}</p>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 14 }}>
         <button onClick={onCerrar} style={btn('sec')}>Cancelar</button>
-        <button onClick={guardar} disabled={guardando} style={btn('pri')}>{guardando ? 'Guardando…' : 'Guardar consentimiento'}</button>
+        <button onClick={guardar} disabled={guardando} style={btn('pri')}>{guardando ? 'Guardando…' : 'Registrar consentimiento'}</button>
       </div>
+    </Modal>
+  );
+}
+
+function ModalVerConsent({ paciente, usuario, consent, clinico, onCerrar, onCambio, onError }) {
+  const [subiendo, setSubiendo] = useState(false);
+  const abrir = async () => {
+    const { data, error } = await supabase.storage.from('expedientes').createSignedUrl(consent.archivo_path, 600);
+    if (error || !data?.signedUrl) return onError('No se pudo abrir el documento.');
+    window.open(data.signedUrl, '_blank', 'noopener');
+  };
+  const subir = async archivo => {
+    if (!archivo) return;
+    if (archivo.size > MAX_ARCHIVO) return onError('El archivo pesa más de 10 MB.');
+    setSubiendo(true);
+    try {
+      const adjunto = await subirEscaneado(paciente.id, archivo);
+      const { error } = await supabase.from('est_consentimientos').update(adjunto).eq('id', consent.id);
+      if (error) throw error;
+      onCambio();
+    } catch (e) { setSubiendo(false); onError('No se pudo guardar el archivo: ' + e.message); }
+  };
+  const profesional = `${usuario?.nombre || ''} ${usuario?.apellido || ''}`.trim();
+  return (
+    <Modal titulo={`Consentimiento · versión ${consent.version}`} onCerrar={onCerrar}>
+      <p style={{ fontSize: 13, margin: '0 0 6px' }}><strong>Firmado{consent.modalidad === 'papel' ? ' en papel' : ''} por {consent.nombre_firmante}</strong>{consent.cedula_firmante ? ` · C.C. ${consent.cedula_firmante}` : ''} · {fmtDate(consent.firmado_en)}</p>
+      <p style={{ fontSize: 13, margin: '0 0 12px' }}><strong>Zonas:</strong> {consent.zonas.join(', ')}</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+        {consent.archivo_path
+          ? <button onClick={abrir} style={btn('pri')}><Icon name="eye" size={16} color={B.white} /> Ver documento escaneado</button>
+          : <span style={{ fontSize: 12.5, color: B.orange, fontWeight: 600 }}>Sin documento escaneado.</span>}
+        <button onClick={() => imprimirConsentimiento({ paciente, texto: consent.texto, version: consent.version, zonas: consent.zonas, nombre: consent.nombre_firmante, cedula: consent.cedula_firmante, profesional })} style={btn('sec')}><Icon name="printer" size={16} color="#17679A" /> Imprimir otra vez</button>
+      </div>
+      {clinico && (
+        <label style={lbl}>{consent.archivo_path ? 'Reemplazar el documento escaneado' : 'Subir documento firmado, escaneado o en foto'}
+          <input type="file" accept={TIPOS_ARCHIVO} disabled={subiendo} onChange={e => subir(e.target.files[0])} style={{ ...input, padding: 8, height: 'auto' }} />
+        </label>
+      )}
+      {subiendo && <p style={{ fontSize: 12.5, color: B.teal }}>Subiendo…</p>}
+      {consent.firma_paciente && <img src={consent.firma_paciente} alt="Firma tomada en pantalla" style={{ maxWidth: '100%', border: `1px solid ${B.grayMd}`, borderRadius: 8, marginTop: 12 }} />}
+      <pre style={{ whiteSpace: 'pre-wrap', fontFamily: FUENTE, fontSize: 12.5, lineHeight: 1.6, margin: '14px 0 0', background: B.grayLt, border: `1px solid ${B.grayMd}`, borderRadius: 10, padding: 14 }}>{consent.texto}</pre>
     </Modal>
   );
 }
