@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Lock, Plus, Settings2, User, Users, Zap } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { aHora, aMin, cargarAlertas, cargarCatalogo, cargarCitas, corto, ESTADOS, estadoDe, finDe, iniciales, ROLES_AGENDA, tabDe } from '../lib/agenda';
+import { aHora, aMin, cargarAlertas, cargarCatalogo, cargarCitas, corto, ESTADOS, estadoDe, finDe, iniciales, ROLES_AGENDA, sinPaciente, tabDe } from '../lib/agenda';
 import { aFecha, diaSemana, formato, hoyEC, lunesDe, sumarDias } from '../lib/fecha';
 import { btn, btnPri, chip, FUENTE, ico, Leyendas } from '../components/agenda/piezas';
 import TarjetaCita from '../components/agenda/TarjetaCita';
@@ -112,7 +112,7 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
 
   const ver = semana && todos ? prof : usuario.id;
   const propias = useMemo(() => todos && !semana ? citas : citas.filter(c => c.profesional_id === ver), [citas, todos, semana, ver]);
-  const visibles = propias.filter(c => c.id === sel || c.tipo === 'bloqueo' || !ocultos.includes(c.estado));
+  const visibles = propias.filter(c => c.id === sel || sinPaciente(c) || !ocultos.includes(c.estado));
 
   // ── Columnas ────────────────────────────────────────────────────────
   const cols = useMemo(() => {
@@ -126,7 +126,7 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
       const eq = s => cat.servicios.find(x => x.codigo === s)?.equipo_id;
       return cat.equipos.filter(e => e.activo).map(e => {
         const s = cat.servicios.find(x => x.equipo_id === e.id && x.activo);
-        return { k: e.id, t: e.nombre, s: e.cantidad > 1 ? `${e.cantidad} equipos` : 'Equipo', i: iniciales(e.nombre), es: c => c.tipo !== 'bloqueo' && eq(c.servicio) === e.id, base: { servicio: s?.codigo, prof: s?.quien[0] || usuario.id } };
+        return { k: e.id, t: e.nombre, s: e.cantidad > 1 ? `${e.cantidad} equipos` : 'Equipo', i: iniciales(e.nombre), es: c => !sinPaciente(c) && eq(c.servicio) === e.id, base: { servicio: s?.codigo, prof: s?.quien[0] || usuario.id } };
       });
     }
     const us = !todos ? cat.usuarios.filter(u => u.id === usuario.id)
@@ -151,6 +151,7 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
   const limpiar = () => { setSel(null); setFicha(null); setForm(null); };
   const abrirForm = x => { setSel(null); setFicha(null); setForm({ llave: Date.now(), tipo: 'cita', fecha, hora: aHora(aMin(cat.config.hora_inicio)), prof: semana ? ver : usuario.id, ...x }); };
   const mover = c => abrirForm({ tipo: c.tipo, id: c.id, paciente: c.paciente, servicio: c.servicio, prof: c.profesional_id, fecha: c.fecha, hora: c.hora.slice(0, 5), dur: c.duracion, notas: c.notas });
+  const pasar = c => abrirForm({ google: c.evento_id, textoGoogle: c.titulo, prof: c.profesional_id, fecha: c.fecha, hora: c.hora.slice(0, 5), dur: c.duracion });
   const proxima = c => abrirForm({ paciente: c.paciente, servicio: c.servicio, prof: c.profesional_id, fecha: sumarDias(c.fecha, c.servicio === 'depilacion_laser' ? 30 : 7), hora: c.hora.slice(0, 5), dur: c.duracion });
 
   const cambiarEstado = async (c, estado) => {
@@ -183,7 +184,7 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
   // La tarjeta sale al costado de la cita; en las dos últimas columnas, al lado izquierdo.
   const posTarjeta = () => {
     const n = cols.length, der = enCol < n - 2;
-    const altoT = cita.tipo === 'bloqueo' ? 100 : 150 + (cita.notas ? 34 : 0) + (alerta?.length ? 68 : 0);
+    const altoT = cita.tipo === 'google' ? 150 : cita.tipo === 'bloqueo' ? 100 : 150 + (cita.notas ? 34 : 0) + (alerta?.length ? 68 : 0);
     const top = Math.max(CAB, Math.min(CAB + px(aMin(cita.hora) - ini) + 1, CAB + altoGrilla - altoT - 8));
     return der ? { top, left: `calc(48px + (100% - 48px) * ${enCol + 1} / ${n} + 3px)` } : n === 1 ? { top, right: 8 } : { top, right: `calc((100% - 48px) * ${n - enCol} / ${n} + 3px)` };
   };
@@ -214,7 +215,7 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
               <button type="button" key={k} aria-pressed={!off} data-t={`${e.n}: ${e.d}. Toca para ${off ? 'mostrar' : 'ocultar'}`} onClick={() => setOcultos(o => off ? o.filter(x => x !== k) : [...o, k])}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 24, padding: '0 8px 0 3px', border: '1px solid #E0E8F1', borderRadius: 14, background: '#fff', color: 'var(--ink)', fontSize: 12.5, opacity: off ? .5 : 1, cursor: 'pointer' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, borderRadius: 9, background: e.c, color: e.ct }}><e.I size={12} strokeWidth={2.2} /></span>
-                {e.n} <strong style={{ fontWeight: 600 }}>{propias.filter(c => c.tipo !== 'bloqueo' && c.estado === k).length}</strong>
+                {e.n} <strong style={{ fontWeight: 600 }}>{propias.filter(c => !sinPaciente(c) && c.estado === k).length}</strong>
               </button>
             );
           })}
@@ -255,13 +256,13 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
                       return <button type="button" key={h} className="ag-slot" tabIndex={-1} aria-label={`Agendar ${col.t} a las ${h}`} onClick={() => abrirForm({ ...col.base, hora: h })} style={{ borderBottom: `1px ${i % 2 ? 'solid' : 'dotted'} var(--line)` }} />;
                     })}
                     {carriles(visibles.filter(col.es)).map(({ c, a, carril, de }) => {
-                      const e = estadoDe(c), dur = c.duracion || 60, alto = dur >= 45, bloqueo = c.tipo === 'bloqueo';
+                      const e = estadoDe(c), dur = c.duracion || 60, alto = dur >= 45, bloqueo = sinPaciente(c);
                       const srv = cat.servicios.find(x => x.codigo === c.servicio)?.nombre || c.servicio;
                       const nom = bloqueo ? c.notas || 'Bloqueado' : c.paciente ? `${c.paciente.nombre} ${c.paciente.apellido || ''}`.trim() : 'Sin paciente';
                       const sub = bloqueo ? `${c.hora.slice(0, 5)} a ${finDe(c)}` : vista === 'equipo' ? corto(cat.usuarios.find(u => u.id === c.profesional_id)) : srv;
                       const tacha = c.estado === 'no_asistio' || c.estado === 'cancelada';
                       return (
-                        <button type="button" key={c.id} className="ag-cita" aria-label={`${nom}, ${bloqueo ? 'bloqueo' : `${srv}, ${e.n}`}, ${c.hora.slice(0, 5)}`} onClick={() => { setForm(null); setFicha(null); setSel(c.id === sel ? null : c.id); }}
+                        <button type="button" key={c.id} className="ag-cita" aria-label={`${nom}, ${c.tipo === 'google' ? 'anotado en Google' : bloqueo ? 'bloqueo' : `${srv}, ${e.n}`}, ${c.hora.slice(0, 5)}`} onClick={() => { setForm(null); setFicha(null); setSel(c.id === sel ? null : c.id); }}
                           style={{ left: `calc(${100 * carril / de}% + 2px)`, width: `calc(${100 / de}% - 4px)`, top: px(a - ini) + 1, height: Math.max(14, px(dur) - 2), padding: alto ? (dur < 60 ? '0 5px' : '3px 5px') : '0 5px', outline: c.id === sel ? '2px solid var(--ink)' : undefined, background: e.bg, color: e.fg }}>
                           <span style={{ flex: 1, minWidth: 0 }}>
                             <span className="ag-una" style={{ fontSize: 11.5, lineHeight: '16px', fontWeight: 600, textDecoration: tacha ? 'line-through' : 'none' }}>{alto || bloqueo ? nom : `${nom.split(' ')[0]} · ${vista === 'equipo' ? sub : srv}`}</span>
@@ -275,7 +276,7 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
                 </div>
               ))}
               {cita && enCol >= 0 && !ficha && !form && (
-                <TarjetaCita cita={cita} cat={cat} alertas={alerta} pos={posTarjeta()} onEstado={cambiarEstado} onFicha={setFicha} onMover={() => mover(cita)} onQuitar={() => quitar(cita)} onCerrar={limpiar}
+                <TarjetaCita cita={cita} cat={cat} alertas={alerta} pos={posTarjeta()} onEstado={cambiarEstado} onFicha={setFicha} onMover={() => mover(cita)} onPasar={() => pasar(cita)} onQuitar={() => quitar(cita)} onCerrar={limpiar}
                   onSesion={s => onAbrirPaciente(cita.paciente, tabDe(s), 'agenda')} />
               )}
             </div>

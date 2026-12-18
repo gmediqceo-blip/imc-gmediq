@@ -8,7 +8,7 @@ import { btn, btnPri, campo, chip, ico, rotulo } from './piezas';
 const DURACIONES = [30, 45, 60, 90, 120];
 
 // Crear, mover o editar una cita, y bloquear horarios.
-// `inicial`: { tipo, id?, paciente?, servicio?, prof, fecha, hora, dur?, notas? }
+// `inicial`: { tipo, id?, paciente?, servicio?, prof, fecha, hora, dur?, notas?, google?, textoGoogle? }
 export default function FormCita({ inicial, cat, usuario, todos, onCerrar, onListo, onFecha }) {
   const cita = inicial.tipo === 'cita', editar = !!inicial.id;
   const [pac, setPac] = useState(inicial.paciente || null);
@@ -73,7 +73,7 @@ export default function FormCita({ inicial, cat, usuario, todos, onCerrar, onLis
       ? await supabase.from('citas').update({ ...datos, fecha }).eq('id', inicial.id).select('id')
       : await supabase.from('citas').insert(fs.map(f => ({
         ...datos, fecha: f, tipo: inicial.tipo, paciente_id: cita ? pac.id : null, estado: cita ? 'pendiente' : 'bloqueo',
-        created_by: usuario.id, serie_id: serie,
+        created_by: usuario.id, serie_id: serie, ...(inicial.google ? { google_evento: inicial.google } : {}),
       }))).select('id');
     setOcupado(false);
     if (r.error) return setError(r.error.message);
@@ -99,6 +99,8 @@ export default function FormCita({ inicial, cat, usuario, todos, onCerrar, onLis
         <h2 style={{ margin: 0, flex: 1, fontSize: 15, fontWeight: 600 }}>{editar ? (cita ? 'Cambiar cita' : 'Cambiar bloqueo') : cita ? 'Nueva cita' : 'Bloquear horario'}</h2>
         <button type="button" onClick={onCerrar} aria-label="Cerrar" data-t="Cerrar" style={ico}><X size={16} /></button>
       </div>
+
+      {inicial.google && <p style={{ margin: 0, padding: '8px 10px', borderRadius: 8, background: '#EEF1F4', fontSize: 12.5, lineHeight: 1.45 }}>En Google dice: <strong style={{ fontWeight: 600 }}>{inicial.textoGoogle}</strong></p>}
 
       {cita && (
         <div>
@@ -153,7 +155,7 @@ export default function FormCita({ inicial, cat, usuario, todos, onCerrar, onLis
         </div>
       </div>
 
-      {cita && !editar && (
+      {cita && !editar && !inicial.google && (
         <div role="group" aria-label="Repetir">
           <div style={rotulo}>Repetir</div>
           <div style={fila}>

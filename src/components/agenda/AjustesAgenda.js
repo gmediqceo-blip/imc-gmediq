@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { AREAS, corto, ROLES_AGENDA } from '../../lib/agenda';
@@ -7,6 +7,49 @@ import { btn, btnPri, campo, chip, rotulo, Ventana } from './piezas';
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const codigoDe = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const chico = { ...campo, height: 30, padding: '0 7px', fontSize: 12.5 };
+
+// Conexión con el calendario "IMC cosmetología". La clave la usa el flujo de n8n que sincroniza.
+function Google({ personal }) {
+  const [e, setE] = useState(null);
+  const [clave, setClave] = useState('');
+  const [seguro, setSeguro] = useState(false);
+  const [error, setError] = useState('');
+  const traer = useCallback(async () => {
+    const { data, error: x } = await supabase.rpc('agenda_google_estado');
+    if (x) setError(x.message); else setE(data?.[0] || {});
+  }, []);
+  useEffect(() => { traer(); }, [traer]);
+  const generar = async () => {
+    if (e.conectado && !seguro) return setSeguro(true);
+    const { data, error: x } = await supabase.rpc('agenda_google_clave');
+    if (x) return setError(x.message);
+    setClave(data); setSeguro(false); return traer();
+  };
+  const elegir = async id => { const { error: x } = await supabase.rpc('agenda_google_profesional', { p_prof: id }); if (x) setError(x.message); return traer(); };
+  if (!e) return <p>{error || 'Cargando…'}</p>;
+  const min = e.ultima ? Math.floor((Date.now() - new Date(e.ultima)) / 60000) : null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 620 }}>
+      <p role="status" style={{ margin: 0, padding: '9px 12px', borderRadius: 8, background: min === null || min > 15 ? '#FFF6E0' : '#E9F7EF' }}>
+        {min === null ? 'Todavía no se ha sincronizado con Google Calendar.' : min < 1 ? 'Sincronizado hace menos de un minuto.' : min <= 15 ? `Sincronizado hace ${min} min.` : `Sin sincronizar desde el ${new Date(e.ultima).toLocaleString('es-EC', { timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short' })}. Revisa el flujo en n8n.`}
+      </p>
+      <div role="group" aria-label="Profesional del calendario">
+        <div style={rotulo}>¿De quién es la agenda del calendario?</div>
+        <p style={{ margin: '0 0 6px', color: '#46596F' }}>Lo que se anote directo en Google aparece como ocupado en su columna.</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{personal.map(u => <button type="button" key={u.id} aria-pressed={u.id === e.profesional_id} onClick={() => elegir(u.id)} style={chip(u.id === e.profesional_id)}>{corto(u)}</button>)}</div>
+      </div>
+      <div>
+        <div style={rotulo}>Clave de conexión</div>
+        {clave ? <>
+          <input readOnly aria-label="Clave de conexión" value={clave} onFocus={x => x.target.select()} style={{ ...campo, fontFamily: 'monospace', fontSize: 12.5 }} />
+          <p style={{ margin: '6px 0 0', color: '#46596F' }}>Cópiala ahora y pégala en n8n: no se vuelve a mostrar.</p>
+        </> : <button type="button" onClick={generar} style={btn}>{seguro ? 'Sí, reemplazar la clave' : e.conectado ? 'Generar una clave nueva' : 'Generar clave'}</button>}
+        {seguro && <p style={{ margin: '6px 0 0', color: '#8E1B1B' }}>La clave actual dejará de funcionar y la sincronización se detendrá hasta que pongas la nueva en n8n.</p>}
+      </div>
+      {error && <p role="alert" style={{ margin: 0, color: '#A01C1C' }}>{error}</p>}
+    </div>
+  );
+}
 
 // Solo para el administrador; la base rechaza los cambios de cualquier otro rol.
 export default function AjustesAgenda({ cat, onCerrar, onCambio }) {
@@ -69,7 +112,7 @@ export default function AjustesAgenda({ cat, onCerrar, onCambio }) {
   return (
     <Ventana titulo="Ajustes de la agenda" sub="Solo el administrador puede cambiarlos" onCerrar={onCerrar} ancho={1080}>
       <div role="tablist" style={{ display: 'flex', gap: 5, padding: '6px 16px 10px', borderBottom: '1px solid var(--line)' }}>
-        {[['servicios', 'Servicios'], ['equipos', 'Equipos'], ['horario', 'Horario y permisos']].map(([k, n]) => <button type="button" role="tab" key={k} aria-selected={k === tab} onClick={() => { setTab(k); setMsg(null); }} style={chip(k === tab)}>{n}</button>)}
+        {[['servicios', 'Servicios'], ['equipos', 'Equipos'], ['horario', 'Horario y permisos'], ['google', 'Google Calendar']].map(([k, n]) => <button type="button" role="tab" key={k} aria-selected={k === tab} onClick={() => { setTab(k); setMsg(null); }} style={chip(k === tab)}>{n}</button>)}
       </div>
       <div style={{ padding: 16, fontSize: 13 }}>
         {tab === 'servicios' && <>
@@ -119,10 +162,11 @@ export default function AjustesAgenda({ cat, onCerrar, onCambio }) {
             </div>
           </div>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
+        {tab === 'google' && <Google personal={personal} />}
+        {tab !== 'google' && <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
           <button type="button" onClick={guardar} disabled={ocupado} style={{ ...btnPri, opacity: ocupado ? .6 : 1 }}>{ocupado ? 'Guardando…' : 'Guardar cambios'}</button>
           {msg && <span role="status" style={{ color: msg.mal ? '#A01C1C' : '#17663F' }}>{msg.t}</span>}
-        </div>
+        </div>}
       </div>
     </Ventana>
   );

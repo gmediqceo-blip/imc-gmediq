@@ -50,9 +50,9 @@ const mini = { display: 'inline-flex', alignItems: 'center', justifyContent: 'ce
 const accion = { flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, height: 28, padding: 0, border: 'none', borderRadius: 6, background: '#F1F5FA', color: 'var(--ink)', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' };
 
 // ── Tarjeta junto a la cita ───────────────────────────────────────────
-export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha, onSesion, onMover, onQuitar, onCerrar }) {
+export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha, onSesion, onMover, onPasar, onQuitar, onCerrar }) {
   const s = cat.servicios.find(x => x.codigo === cita.servicio);
-  const bloqueo = cita.tipo === 'bloqueo';
+  const google = cita.tipo === 'google', bloqueo = google || cita.tipo === 'bloqueo';
   const p = cita.paciente;
   // Si el calendario está desplazado (celular), trae la tarjeta completa a la vista.
   const caja = useRef(null);
@@ -61,11 +61,11 @@ export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha
     <aside ref={caja} aria-label="Resumen de la cita" className="ag-pop" style={pos}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          {bloqueo ? <span style={{ fontSize: 13, fontWeight: 600 }}>{cita.notas || 'Horario bloqueado'}</span>
+          {bloqueo ? <span className={google ? 'ag-notas' : undefined} style={{ fontSize: 13, fontWeight: 600, fontStyle: 'normal' }}>{cita.notas || 'Horario bloqueado'}</span>
             : <button type="button" onClick={() => onFicha('paciente')} data-t="Ver paciente" style={{ maxWidth: '100%', border: 'none', background: 'none', padding: 0, fontSize: 13, lineHeight: '18px', fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer' }}>{p ? `${p.nombre} ${p.apellido || ''}` : 'Sin paciente'}</button>}
         </div>
         {!bloqueo && p && <BotonWhatsapp cita={cita} servicio={s} />}
-        <button type="button" onClick={onMover} aria-label="Cambiar horario" data-t="Cambiar fecha, hora o profesional" style={mini}><Pencil size={14} /></button>
+        {!google && <button type="button" onClick={onMover} aria-label="Cambiar horario" data-t="Cambiar fecha, hora o profesional" style={mini}><Pencil size={14} /></button>}
         <button type="button" onClick={onCerrar} aria-label="Cerrar" data-t="Cerrar" style={mini}><X size={14} /></button>
       </div>
       <div style={{ color: '#46596F' }}>
@@ -75,7 +75,10 @@ export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha
         {!bloqueo && cita.notas && <div className="ag-notas">{cita.notas}</div>}
       </div>
       {!bloqueo && <div style={{ maxHeight: 68, overflowY: 'auto', display: alertas?.length ? 'block' : 'none' }}><Alertas lista={alertas} /></div>}
-      {bloqueo ? <button type="button" onClick={onQuitar} style={{ ...accion, flex: 'none', background: '#FDF0EE', color: '#A01C1C' }}>Quitar bloqueo</button> : <>
+      {google ? <>
+        <span style={{ fontSize: 11.5, lineHeight: 1.4, color: '#46596F' }}>{cita.ocupa ? 'Anotado en Google Calendar.' : 'Anotado en Google; no ocupa el horario.'}</span>
+        <button type="button" onClick={onPasar} data-t="Elegir el paciente y el servicio para tenerla completa en la app" style={{ ...accion, flex: 'none' }}>Convertir en cita</button>
+      </> : bloqueo ? <button type="button" onClick={onQuitar} style={{ ...accion, flex: 'none', background: '#FDF0EE', color: '#A01C1C' }}>Quitar bloqueo</button> : <>
         <Estados cita={cita} onEstado={onEstado} />
         <div style={{ display: 'flex', gap: 5 }}>
           <button type="button" onClick={() => onFicha('cita')} data-t="Ver la ficha de la cita" style={accion}><FileText size={13} />Ficha</button>

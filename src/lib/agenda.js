@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { hoyEC } from './fecha';
-import { Clock, Check, UserRound, CheckCheck, X, Ban, Lock, Sparkles, Stethoscope, Salad, Activity } from 'lucide-react';
+import { Clock, Check, UserRound, CheckCheck, X, Ban, Lock, CalendarDays, Sparkles, Stethoscope, Salad, Activity } from 'lucide-react';
 
 // =====================================================================
 //  Agenda: estados, catálogo y acceso a datos.
@@ -17,7 +17,10 @@ export const ESTADOS = {
   cancelada: { n: 'Cancelada', d: 'la cita se canceló', bg: '#E3E6EA', fg: '#3D4854', c: '#66727F', ct: '#fff', I: Ban },
 };
 export const BLOQUEO = { n: 'Bloqueado', d: 'horario no disponible', bg: '#E9EDF2', fg: '#46596F', c: '#66727F', ct: '#fff', I: Lock };
-export const estadoDe = c => c.tipo === 'bloqueo' ? BLOQUEO : ESTADOS[c.estado] || ESTADOS.pendiente;
+// Anotado directamente en Google Calendar, por una persona o por el robot de WhatsApp.
+export const GOOGLE = { n: 'En Google', d: 'anotado en Google Calendar, aún no es una cita de la app', bg: '#EEF1F4', fg: '#2F3E4E', c: '#fff', ct: '#1A66C2', I: CalendarDays };
+export const sinPaciente = c => c.tipo === 'bloqueo' || c.tipo === 'google';
+export const estadoDe = c => c.tipo === 'google' ? GOOGLE : c.tipo === 'bloqueo' ? BLOQUEO : ESTADOS[c.estado] || ESTADOS.pendiente;
 export const ABIERTOS = ['pendiente', 'preatendido', 'confirmada'];
 
 export const AREAS = {
@@ -77,9 +80,13 @@ export async function cargarCatalogo() {
 const CAMPOS = '*, paciente:paciente_id(id, nombre, apellido, cedula, historia_clinica, grupo, telefono, email)';
 
 export async function cargarCitas(desde, hasta) {
-  const { data, error } = await supabase.from('citas').select(CAMPOS).gte('fecha', desde).lte('fecha', hasta).order('fecha').order('hora');
-  if (error) throw error;
-  return data;
+  const [c, g] = await Promise.all([
+    supabase.from('citas').select(CAMPOS).gte('fecha', desde).lte('fecha', hasta).order('fecha').order('hora'),
+    supabase.from('agenda_google').select('*').gte('fecha', desde).lte('fecha', hasta),
+  ]);
+  if (c.error) throw c.error;
+  if (g.error) throw g.error;
+  return [...c.data, ...g.data.map(e => ({ ...e, id: 'g:' + e.evento_id, tipo: 'google', notas: e.titulo }))];
 }
 
 export async function cargarHistorial(pacienteId) {
