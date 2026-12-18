@@ -1,0 +1,16 @@
+.inv{font-size:13px;color:var(--ink)}
+.inv button:focus-visible,.inv input:focus-visible,.inv select:focus-visible,.inv textarea:focus-visible{outline:2px solid #1E7CB5;outline-offset:1px}
+.inv-tabla{width:100%;border-collapse:collapse;font-size:12.5px}
+.inv-tabla th{text-align:left;font-size:11.5px;font-weight:500;color:#5A6C81;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.inv-tabla td{padding:7px 10px;border-bottom:1px solid var(--line-soft,#EEF2F7);vertical-align:middle}
+.inv-tabla tbody tr:hover{background:#F8FAFD}
+.inv-tabla .der{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.inv-rej{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+@media(max-width:760px){
+.inv-prod thead{display:none}
+.inv-prod tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.inv-prod td{border:0;padding:0}
+.inv-prod td.ocu{display:none}
+.inv-prod td.acc{grid-column:1/-1}
+.inv-prod td.acc>div{justify-content:flex-start!important}
+}

@@ -16,6 +16,7 @@ const NAV = [
   ]},
   { grupo: 'Administración', items: [
     { key: 'caja', label: 'Caja', icon: 'wallet' },
+    { key: 'inventario', label: 'Inventario', icon: 'package' },
   ]},
 ];
 
@@ -28,7 +29,7 @@ const ROL_LABEL = {
   cosmetologa: 'Cosmetóloga',
 };
 
-export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrirPerfil, miembroCaja, compacta }) {
+export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrirPerfil, miembroCaja, verInventario, compacta }) {
   // Filtrar items según rol (Equipo solo para admin, Caja solo para
   // quien esté dado de alta en el módulo)
   const navFiltered = NAV.map(g => ({
@@ -36,6 +37,7 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
     items: g.items.filter(it => {
       if (it.key === 'usuarios' && usuario?.rol !== 'admin') return false;
       if (it.key === 'caja' && !miembroCaja) return false;
+      if (it.key === 'inventario' && !verInventario) return false;
       return true;
     }),
   })).filter(g => g.items.length > 0);

@@ -5,6 +5,8 @@ import PacienteDetalle from '../components/PacienteDetalle';
 import Usuarios from './Usuarios';
 import Agenda from './Agenda';
 import Caja from './Caja';
+import Inventario from './Inventario';
+import { accesoInventario } from '../lib/inventario';
 import ErrorBoundary from '../components/v2/ErrorBoundary';
 import { getMiembro } from '../lib/caja';
 import DashboardPaciente from '../components/DashboardPaciente';
@@ -47,6 +49,7 @@ const NAV_ITEMS = [
   { key: 'banco_ejercicios', label: 'Ejercicios', icon: 'dumbbell' },
   { key: 'usuarios', label: 'Equipo', icon: 'user-cog', soloAdmin: true },
   { key: 'caja', label: 'Caja', icon: 'wallet', soloCaja: true },
+  { key: 'inventario', label: 'Inventario', icon: 'package', soloInventario: true },
 ];
 
 const CAT_LABELS = { aerobico: 'Aeróbico', tren_inferior: 'Tren Inferior', tren_superior: 'Tren Superior', core: 'Core', respiratorio: 'Respiratorio', movilidad: 'Movilidad' };
@@ -103,6 +106,8 @@ function useIsMobile() {
 export default function Dashboard({ session }) {
   const [usuario, setUsuario] = useState(null);
   const [miembroCaja, setMiembroCaja] = useState(null);
+  const [inventario, setInventario] = useState(null);   // null | equipo | admin
+  const [pantallaCaja, setPantallaCaja] = useState('caja');
   const [paciente, setPaciente] = useState(null);
   const [cuenta, setCuenta] = useState('cargando'); // cargando | staff | paciente | desconocida
   const [screen, setScreen] = useState('agenda'); // la agenda es la pantalla de inicio
@@ -118,6 +123,7 @@ export default function Dashboard({ session }) {
       // personal de la clínica y no estar en caja, o al revés.
       const miembro = await getMiembro(session.user.id);
       setMiembroCaja(miembro);
+      accesoInventario().then(setInventario);
       // 1) ¿Es personal de la clínica?
       const { data } = await supabase.from('usuarios').select('*').eq('id', session.user.id).maybeSingle();
       if (data) { setUsuario(data); setCuenta('staff'); return; }
@@ -185,7 +191,16 @@ export default function Dashboard({ session }) {
             <Icon name="log-out" size={15} color="#fff" /> Salir
           </button>
         </div>
-        <ErrorBoundary seccion="Caja"><Caja miembro={miembroCaja} /></ErrorBoundary>
+        {inventario && (
+          <div role="tablist" style={{ display: 'flex', gap: 8, padding: '12px 20px 0' }}>
+            {[['caja', 'Caja', 'wallet'], ['inventario', 'Inventario', 'package']].map(([k, n, i]) => (
+              <button key={k} type="button" role="tab" aria-selected={pantallaCaja === k} onClick={() => setPantallaCaja(k)} style={{ ...btnFantasma, background: pantallaCaja === k ? 'var(--ink)' : 'var(--surface)', color: pantallaCaja === k ? '#fff' : 'var(--ink-2)' }}><Icon name={i} size={15} />{n}</button>
+            ))}
+          </div>
+        )}
+        {pantallaCaja === 'inventario' && inventario
+          ? <ErrorBoundary seccion="Inventario"><Inventario acceso={inventario} miembro={miembroCaja} /></ErrorBoundary>
+          : <ErrorBoundary seccion="Caja"><Caja miembro={miembroCaja} /></ErrorBoundary>}
       </div>
     );
   }
@@ -212,7 +227,8 @@ export default function Dashboard({ session }) {
 
   const navItems = NAV_ITEMS.filter(it =>
     (!it.soloAdmin || usuario?.rol === 'admin') &&
-    (!it.soloCaja || miembroCaja));
+    (!it.soloCaja || miembroCaja) &&
+    (!it.soloInventario || inventario));
 
   return (
     <div className="v2" style={{
@@ -234,6 +250,7 @@ export default function Dashboard({ session }) {
           onSelect={irA}
           usuario={usuario}
           miembroCaja={miembroCaja}
+          verInventario={!!inventario}
           onLogout={handleLogout}
           onAbrirPerfil={() => setModalPerfil(true)}
         />
@@ -304,6 +321,9 @@ export default function Dashboard({ session }) {
         {screen === 'agenda' && usuario && <ErrorBoundary seccion="Agenda"><Agenda usuario={usuario} onAbrirPaciente={abrirPaciente} /></ErrorBoundary>}
         {screen === 'caja' && miembroCaja && (
           <ErrorBoundary seccion="Caja"><Caja miembro={miembroCaja} /></ErrorBoundary>
+        )}
+        {screen === 'inventario' && inventario && (
+          <ErrorBoundary seccion="Inventario"><Inventario acceso={inventario} miembro={miembroCaja} /></ErrorBoundary>
         )}
         {screen === 'usuarios' && <Usuarios usuarioActual={usuario} />}
       </div>

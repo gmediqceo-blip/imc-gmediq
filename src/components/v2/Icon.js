@@ -13,7 +13,7 @@ import {
   Printer, Phone, MessageCircle, ChevronLeft, ChevronDown, ChevronUp,
   Home, Settings, HelpCircle, Info, AlertCircle, AlertTriangle,
   Clock, MapPin, Building, User, UserPlus, Copy, Download, Upload,
-  Save, MoreHorizontal, MoreVertical, Wallet,
+  Save, MoreHorizontal, MoreVertical, Wallet, Package,
 } from 'lucide-react';
 
 // Mapa de nombres del mockup → componentes Lucide reales
@@ -23,6 +23,7 @@ const iconMap = {
   dumbbell: Dumbbell,
   'user-cog': UserCog,
   wallet: Wallet,
+  package: Package,
   'log-out': LogOut,
   'flask-conical': FlaskConical,
   plus: Plus,
