@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { generarPDFIntercambios } from './PDFIntercambios';
+import { hoyEC } from '../lib/fecha';
 
 const B = { navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#6E6E70', grayLt: '#F4F6F8', grayMd: '#DDE3EA', white: '#FFFFFF', green: '#1A7A4A', red: '#B02020', orange: '#C25A00', gold: '#C9A86A' };
 const fmtDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es-EC', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
@@ -44,7 +45,7 @@ export default function PlanIntercambios({ paciente, usuario }) {
     setEditando({
       id: null,
       paciente_id: paciente.id,
-      fecha: new Date().toISOString().split('T')[0],
+      fecha: hoyEC(),
       titulo: 'Plan Nutricional Mensual',
       nutricionista_nombre: 'Sofía Galarza',
       lista_intercambios: lista,
@@ -66,7 +67,7 @@ export default function PlanIntercambios({ paciente, usuario }) {
     setEditando({
       ...plan,
       id: null,
-      fecha: new Date().toISOString().split('T')[0],
+      fecha: hoyEC(),
       titulo: plan.titulo || 'Plan Nutricional Mensual',
     });
   };
@@ -156,7 +157,7 @@ function calcularTotales(plan) {
 // EDITOR — Modal de edición completa del plan
 // ═══════════════════════════════════════════════════════════════════════════
 function EditorPlanIntercambios({ plan, paciente, onClose, onGuardado }) {
-  const [fecha, setFecha] = useState(plan.fecha || new Date().toISOString().split('T')[0]);
+  const [fecha, setFecha] = useState(plan.fecha || hoyEC());
   const [titulo, setTitulo] = useState(plan.titulo || 'Plan Nutricional Mensual');
   const [nutricionista, setNutricionista] = useState(plan.nutricionista_nombre || 'Sofía Galarza');
   const [lista, setLista] = useState(JSON.parse(JSON.stringify(plan.lista_intercambios || [])));

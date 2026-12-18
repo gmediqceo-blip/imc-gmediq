@@ -7,8 +7,8 @@ import { Icon, Inicial } from './Icon';
 
 const NAV = [
   { grupo: 'Clínica', items: [
-    { key: 'pacientes', label: 'Pacientes', icon: 'users' },
     { key: 'agenda', label: 'Agenda', icon: 'calendar-days' },
+    { key: 'pacientes', label: 'Pacientes', icon: 'users' },
   ]},
   { grupo: 'Recursos', items: [
     { key: 'banco_ejercicios', label: 'Ejercicios', icon: 'dumbbell' },
@@ -28,7 +28,7 @@ const ROL_LABEL = {
   cosmetologa: 'Cosmetóloga',
 };
 
-export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrirPerfil, miembroCaja }) {
+export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrirPerfil, miembroCaja, compacta }) {
   // Filtrar items según rol (Equipo solo para admin, Caja solo para
   // quien esté dado de alta en el módulo)
   const navFiltered = NAV.map(g => ({
@@ -43,7 +43,7 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
   return (
     <>
     {/* Hueco que reserva el ancho: el sidebar sale del flujo al fijarse */}
-    <div style={{ width: 236, flexShrink: 0 }} aria-hidden />
+    <div style={{ width: compacta ? 72 : 236, flexShrink: 0 }} aria-hidden />
 
     <aside
       style={{
@@ -53,7 +53,7 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
         position: 'fixed',
         top: 0,
         left: 0,
-        width: 236,
+        width: compacta ? 72 : 236,
         height: '100vh',
         zIndex: 20,
         background: 'var(--ink)',
@@ -79,21 +79,21 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
       />
 
       {/* Logo arriba */}
-      <div style={{ padding: '22px 20px 26px', position: 'relative' }}>
+      <div style={{ padding: compacta ? '16px 10px 14px' : '22px 20px 26px', position: 'relative' }}>
         <img
           src="/logo-imc-blanco.png"
           alt="IMC — Instituto Metabólico Corporal"
-          style={{ width: 132, display: 'block' }}
+          style={{ width: compacta ? 52 : 132, display: 'block' }}
         />
       </div>
 
       {/* Navegación */}
       {/* Si algún día la navegación no cabe, que scrollee ella y no se
           lleve consigo la tarjeta del usuario */}
-      <nav style={{ padding: '0 12px', position: 'relative', flex: 1, overflowY: 'auto' }}>
+      <nav style={{ padding: compacta ? '0 6px' : '0 12px', position: 'relative', flex: 1, overflowY: 'auto' }}>
         {navFiltered.map(g => (
-          <div key={g.grupo} style={{ marginBottom: 22 }}>
-            <p
+          <div key={g.grupo} style={{ marginBottom: compacta ? 0 : 22 }}>
+            {!compacta && <p
               style={{
                 fontSize: 10,
                 fontWeight: 600,
@@ -104,7 +104,7 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
               }}
             >
               {g.grupo}
-            </p>
+            </p>}
             {g.items.map(it => {
               const on = active === it.key;
               return (
@@ -114,16 +114,17 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
                   style={{
                     width: '100%',
                     display: 'flex',
+                    flexDirection: compacta ? 'column' : 'row',
                     alignItems: 'center',
-                    gap: 11,
-                    padding: '10px 11px',
+                    gap: compacta ? 4 : 11,
+                    padding: compacta ? '9px 2px' : '10px 11px',
                     marginBottom: 3,
                     background: on ? 'rgba(255,255,255,.10)' : 'transparent',
                     border: 'none',
                     borderRadius: 10,
                     color: on ? '#fff' : 'rgba(255,255,255,.62)',
                     fontFamily: 'inherit',
-                    fontSize: 13.5,
+                    fontSize: compacta ? 11 : 13.5,
                     fontWeight: on ? 600 : 500,
                     cursor: 'pointer',
                     textAlign: 'left',
@@ -146,14 +147,15 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
 
       {/* Card de usuario abajo */}
       {usuario && (
-        <div style={{ padding: 14, position: 'relative' }}>
+        <div style={{ padding: compacta ? 6 : 14, position: 'relative' }}>
           <div
             style={{
               background: 'rgba(255,255,255,.07)',
               border: '1px solid rgba(255,255,255,.09)',
               borderRadius: 12,
-              padding: '11px 12px',
+              padding: compacta ? '9px 4px' : '11px 12px',
               display: 'flex',
+              flexDirection: compacta ? 'column' : 'row',
               alignItems: 'center',
               gap: 10,
             }}
@@ -165,7 +167,7 @@ export default function SidebarV2({ active, onSelect, usuario, onLogout, onAbrir
             >
               <Inicial nombre={usuario.nombre} size={34} tone="strong" />
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: 1, minWidth: 0, display: compacta ? 'none' : 'block' }}>
               <p
                 style={{
                   color: '#fff',

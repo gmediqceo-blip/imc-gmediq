@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#6E6E70',
@@ -34,7 +35,7 @@ export default function BancoArchivos({ paciente, usuario }) {
   const [visor, setVisor] = useState(null); // archivo a visualizar
   const [form, setForm] = useState({
     nombre: '', descripcion: '', categoria: 'laboratorio',
-    fecha: new Date().toISOString().split('T')[0], archivo: null,
+    fecha: hoyEC(), archivo: null,
   });
 
   const showToast = (msg, color = B.green) => { setToast({ msg, color }); setTimeout(() => setToast(null), 3000); };
@@ -99,7 +100,7 @@ export default function BancoArchivos({ paciente, usuario }) {
       if (dbError) { showToast('Error al guardar: ' + dbError.message, B.red); setUploading(false); return; }
 
       await fetchArchivos();
-      setForm({ nombre: '', descripcion: '', categoria: 'laboratorio', fecha: new Date().toISOString().split('T')[0], archivo: null });
+      setForm({ nombre: '', descripcion: '', categoria: 'laboratorio', fecha: hoyEC(), archivo: null });
       // Reset file input
       document.getElementById('file-input').value = '';
       showToast('Archivo subido correctamente ✓');

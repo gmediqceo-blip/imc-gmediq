@@ -42,8 +42,8 @@ const ROL_LABEL = {
 
 // Mismas claves y orden que NAV en SidebarV2, para que el menú móvil no se desincronice.
 const NAV_ITEMS = [
-  { key: 'pacientes', label: 'Pacientes', icon: 'users' },
   { key: 'agenda', label: 'Agenda', icon: 'calendar-days' },
+  { key: 'pacientes', label: 'Pacientes', icon: 'users' },
   { key: 'banco_ejercicios', label: 'Ejercicios', icon: 'dumbbell' },
   { key: 'usuarios', label: 'Equipo', icon: 'user-cog', soloAdmin: true },
   { key: 'caja', label: 'Caja', icon: 'wallet', soloCaja: true },
@@ -105,8 +105,9 @@ export default function Dashboard({ session }) {
   const [miembroCaja, setMiembroCaja] = useState(null);
   const [paciente, setPaciente] = useState(null);
   const [cuenta, setCuenta] = useState('cargando'); // cargando | staff | paciente | desconocida
-  const [screen, setScreen] = useState('pacientes');
+  const [screen, setScreen] = useState('agenda'); // la agenda es la pantalla de inicio
   const [pacienteActivo, setPacienteActivo] = useState(null);
+  const [entrada, setEntrada] = useState({ tab: null, origen: 'pacientes' });
   const [modalPerfil, setModalPerfil] = useState(false);
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false);
   const isMobile = useIsMobile();
@@ -136,14 +137,16 @@ export default function Dashboard({ session }) {
     await supabase.auth.signOut();
   };
 
-  const abrirPaciente = (paciente) => {
+  // tab: sección del expediente que se abre. origen: a dónde vuelve la flecha.
+  const abrirPaciente = (paciente, tab = null, origen = 'pacientes') => {
     setPacienteActivo(paciente);
+    setEntrada({ tab: typeof tab === 'string' ? tab : null, origen });
     setScreen('paciente_detalle');
   };
 
   const volverAPacientes = () => {
     setPacienteActivo(null);
-    setScreen('pacientes');
+    setScreen(entrada.origen);
   };
 
   const irA = (key) => {
@@ -227,6 +230,7 @@ export default function Dashboard({ session }) {
       {!isMobile && (
         <SidebarV2
           active={screen}
+          compacta={screen === 'agenda'}
           onSelect={irA}
           usuario={usuario}
           miembroCaja={miembroCaja}
@@ -294,10 +298,10 @@ export default function Dashboard({ session }) {
       }}>
         {screen === 'pacientes' && <Pacientes onAbrirPaciente={abrirPaciente} usuario={usuario} />}
         {screen === 'paciente_detalle' && pacienteActivo && (
-          <PacienteDetalle paciente={pacienteActivo} onVolver={volverAPacientes} usuario={usuario} />
+          <PacienteDetalle paciente={pacienteActivo} onVolver={volverAPacientes} usuario={usuario} tabInicial={entrada.tab} volverA={entrada.origen} />
         )}
         {screen === 'banco_ejercicios' && <BancoEjercicios usuario={usuario} />}
-        {screen === 'agenda' && <Agenda usuario={usuario} onAbrirPaciente={abrirPaciente} />}
+        {screen === 'agenda' && usuario && <ErrorBoundary seccion="Agenda"><Agenda usuario={usuario} onAbrirPaciente={abrirPaciente} /></ErrorBoundary>}
         {screen === 'caja' && miembroCaja && (
           <ErrorBoundary seccion="Caja"><Caja miembro={miembroCaja} /></ErrorBoundary>
         )}

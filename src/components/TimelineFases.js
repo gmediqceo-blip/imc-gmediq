@@ -17,6 +17,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { generarPDFGuiaFase } from './PDFNutricion';
 import EditorFase from './EditorFase';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#6E6E70',
@@ -98,7 +99,7 @@ export default function TimelineFases({ paciente, protocolo, usuario, onVolver }
           .from('paciente_fases')
           .update({
             estado: 'completada',
-            fecha_fin: new Date().toISOString().split('T')[0],
+            fecha_fin: hoyEC(),
             finalizada_por: usuario?.id,
           })
           .eq('id', faseActivaPaciente.id);
@@ -131,7 +132,7 @@ export default function TimelineFases({ paciente, protocolo, usuario, onVolver }
         .from('paciente_fases')
         .update({
           estado: 'completada',
-          fecha_fin: new Date().toISOString().split('T')[0],
+          fecha_fin: hoyEC(),
           finalizada_por: usuario?.id,
         })
         .eq('id', faseActivaPaciente.id);
@@ -475,7 +476,7 @@ function FaseCard({ fase, estado, color, colorLight, onAsignar, onVer }) {
 // MODAL: Asignar fase
 // ────────────────────────────────────────────────────────────────────────
 function ModalAsignarFase({ fase, color, onCancel, onConfirmar }) {
-  const [fecha, setFecha] = useState(new Date().toISOString().split('T')[0]);
+  const [fecha, setFecha] = useState(hoyEC());
   
   return (
     <div style={modalBg()} onClick={onCancel}>

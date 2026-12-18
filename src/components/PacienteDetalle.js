@@ -12,6 +12,8 @@ import EvolucionAntropometrica from './EvolucionAntropometrica';
 import TabCosmetologia from './TabCosmetologia';
 import TabEstetica from './TabEstetica';
 import { Icon, Inicial } from './v2/Icon';
+import { marcarCitaAtendida } from '../lib/agenda';
+import { hoyEC } from '../lib/fecha';
 
 // ═══════════════════════════════════════════════════════════════════════
 // PacienteDetalle — capa visual v2 ("clínico premium", aprobada 04/08/2026)
@@ -93,7 +95,7 @@ const Tile = ({ label, valor, unidad, color }) => (
   </div>
 );
 
-export default function PacienteDetalle({ paciente, onVolver, usuario }) {
+export default function PacienteDetalle({ paciente, onVolver, usuario, tabInicial, volverA }) {
   const [tab, setTab] = useState('resumen');
   const [modalEditarPaciente, setModalEditarPaciente] = useState(false);
   const [protocolos, setProtocolos] = useState([]);
@@ -167,6 +169,11 @@ export default function PacienteDetalle({ paciente, onVolver, usuario }) {
   ];
   const tabs = allTabs.filter(t => !t.roles || t.roles.includes(rol));
 
+  // Desde la agenda se entra directo a la sección de la atención, si el rol la tiene.
+  useEffect(() => {
+    if (tabInicial && tabs.some(t => t.key === tabInicial)) setTab(tabInicial);
+  }, [tabInicial, paciente.id]);
+
   // El protocolo puede no existir en el catálogo: antes se concatenaba
   // `undefined + ' ' + '—'` y se imprimía "undefined —" en la ficha.
   const protoActual = protocolos.find(p => p.codigo === pacienteFull.protocolo_nutricional);
@@ -182,7 +189,7 @@ export default function PacienteDetalle({ paciente, onVolver, usuario }) {
           backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='52' viewBox='0 0 60 52'%3E%3Cpath d='M30 0l30 17.32v34.64L30 69.28 0 51.96V17.32z' fill='none' stroke='%231E7CB5' stroke-width='1'/%3E%3C/svg%3E\")",
           backgroundSize: '60px 52px',
         }} />
-        <button onClick={onVolver} aria-label="Volver a pacientes"
+        <button onClick={onVolver} aria-label={volverA === 'agenda' ? 'Volver a la agenda' : 'Volver a pacientes'}
           style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.14)', borderRadius: 10, color: '#fff', cursor: 'pointer', flexShrink: 0, position: 'relative' }}>
           <Icon name="arrow-left" size={17} />
         </button>
@@ -560,7 +567,7 @@ function ValoracionCard({ v, paciente, onEditar }) {
 function ModalValoracion({ paciente, usuario, onClose, onGuardado }) {
   const age = calcAge(paciente.fecha_nacimiento);
   const [form, setForm] = useState({
-    fecha: new Date().toISOString().split('T')[0],
+    fecha: hoyEC(),
     terapeuta_nombre: usuario ? `${usuario.nombre} ${usuario.apellido}` : '',
     fc_reposo: '', pa_sistolica: '', pa_diastolica: '', spo2: '', fr: '',
     peso: '', talla: '', pct_grasa: '', masa_muscular: '', masa_grasa: '', agua_corporal: '',
@@ -599,7 +606,7 @@ function ModalValoracion({ paciente, usuario, onClose, onGuardado }) {
       if (form.nuevo_estado) {
         await supabase.from('pacientes').update({ grupo: form.nuevo_estado }).eq('id', paciente.id);
       }
-      await supabase.from('citas').update({ estado: 'atendida' }).eq('paciente_id', paciente.id).eq('fecha', new Date().toISOString().split('T')[0]).in('estado', ['pendiente', 'preatendido', 'confirmada']);
+      await marcarCitaAtendida(paciente.id);
       onGuardado();
     }
     setGuardando(false);
@@ -774,7 +781,7 @@ function TabMedico({ paciente, consultas, onActualizar, usuario }) {
 }
 
 function ModalMedico({ paciente, usuario, onClose, onGuardado }) {
-  const [form, setForm] = useState({ fecha: new Date().toISOString().split('T')[0], medico_nombre: usuario ? `${usuario.nombre} ${usuario.apellido}` : '', peso: '', bmi: '', cintura: '', pa_sistolica: '', pa_diastolica: '', fc: '', glucosa: '', hba1c: '', colesterol_total: '', colesterol_ldl: '', colesterol_hdl: '', trigliceridos: '', insulina: '', tsh: '', glp1: '', metformina: '', otros_medicamentos: '', diagnostico: '', plan_tratamiento: '', proxima_visita: '', notas: '' });
+  const [form, setForm] = useState({ fecha: hoyEC(), medico_nombre: usuario ? `${usuario.nombre} ${usuario.apellido}` : '', peso: '', bmi: '', cintura: '', pa_sistolica: '', pa_diastolica: '', fc: '', glucosa: '', hba1c: '', colesterol_total: '', colesterol_ldl: '', colesterol_hdl: '', trigliceridos: '', insulina: '', tsh: '', glp1: '', metformina: '', otros_medicamentos: '', diagnostico: '', plan_tratamiento: '', proxima_visita: '', notas: '' });
   const [guardando, setGuardando] = useState(false);
   const set = k => v => setForm(p => ({ ...p, [k]: v }));
   const guardar = async () => {
@@ -783,7 +790,7 @@ function ModalMedico({ paciente, usuario, onClose, onGuardado }) {
     Object.keys(data).forEach(k => { if (data[k] === '') data[k] = null; });
     const { error } = await supabase.from('consultas_medicas').insert([data]);
     if (!error) {
-      await supabase.from('citas').update({ estado: 'atendida' }).eq('paciente_id', paciente.id).eq('fecha', new Date().toISOString().split('T')[0]).in('estado', ['pendiente', 'preatendido', 'confirmada']);
+      await marcarCitaAtendida(paciente.id);
       onGuardado();
     }
     setGuardando(false);

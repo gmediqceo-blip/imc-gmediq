@@ -16,6 +16,8 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { marcarCitaAtendida } from '../lib/agenda';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#6E6E70',
@@ -33,7 +35,7 @@ export default function ConsultaNutricionalV2({ paciente, usuario, protocolo, mo
   const [numeroConsulta, setNumeroConsulta] = useState(1);
 
   const [form, setForm] = useState({
-    fecha: consultaExistente?.fecha || new Date().toISOString().split('T')[0],
+    fecha: consultaExistente?.fecha || hoyEC(),
     // S — Subjetivo
     motivo_consulta: consultaExistente?.motivo_consulta || '',
     evolucion_paciente: consultaExistente?.evolucion_paciente || '',
@@ -157,7 +159,7 @@ export default function ConsultaNutricionalV2({ paciente, usuario, protocolo, mo
         if (err) throw err;
       }
 
-      await supabase.from('citas').update({ estado: 'atendida' }).eq('paciente_id', paciente.id).eq('fecha', new Date().toISOString().split('T')[0]).in('estado', ['pendiente', 'preatendido', 'confirmada']);
+      await marcarCitaAtendida(paciente.id);
 
       onGuardado();
     } catch (e) {

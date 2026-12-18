@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { hoyEC } from './fecha';
 
 // =====================================================================
 //  Acceso a datos del módulo de caja.
@@ -161,7 +162,7 @@ export async function actualizarMovimiento(id, campos) {
 export async function cerrarCaso(id, estado) {
   const { error } = await supabase
     .from('caja_casos')
-    .update({ estado, fecha_cierre: new Date().toISOString().slice(0, 10) })
+    .update({ estado, fecha_cierre: hoyEC() })
     .eq('id', id);
   return error;
 }

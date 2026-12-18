@@ -22,6 +22,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import AccesoPacienteModal from './AccesoPacienteModal';
 import { Icon, EstadoDot, Inicial } from './v2/Icon';
+import { hoyEC } from '../lib/fecha';
 
 const ROJO = '#B02020';
 const VERDE = '#1A7A4A';
@@ -573,7 +574,7 @@ function ModalNuevoPaciente({ usuario, onClose, onGuardado }) {
 
   // Datos del programa
   const [catalogoId, setCatalogoId] = useState('');
-  const [fechaInicio, setFechaInicio] = useState(new Date().toISOString().split('T')[0]);
+  const [fechaInicio, setFechaInicio] = useState(hoyEC());
   const [frecuencia, setFrecuencia] = useState('quincenal');
   const [grupoNutri, setGrupoNutri] = useState('B');
 
@@ -810,8 +811,8 @@ function ModalRenovar({ paciente, onClose, onRenovado }) {
     await supabase.from('programas_paciente').insert([{
       paciente_id: paciente.paciente_id,
       catalogo_id: paciente.catalogo_id || null, // si no hay, lo creamos personalizado
-      fecha_inicio: inicio.toISOString().split('T')[0],
-      fecha_vencimiento: venc.toISOString().split('T')[0],
+      fecha_inicio: hoyEC(inicio),
+      fecha_vencimiento: hoyEC(venc),
       incluye_nutricion: paciente.incluye_nutricion,
       incluye_fisioterapia: paciente.incluye_fisioterapia,
       incluye_aparatologia: paciente.incluye_aparatologia,

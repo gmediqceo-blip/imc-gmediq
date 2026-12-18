@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from './v2/Icon';
+import { marcarCitaAtendida } from '../lib/agenda';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#7C8DA1',
@@ -479,7 +481,7 @@ function NuevoCie10({ busqueda, onAgregar }) {
 // ─── MODAL NUEVA CONSULTA ─────────────────────────────────────────────────────
 function ModalConsulta({ paciente, usuario, onClose, onGuardado }) {
   // Datos generales
-  const [fecha, setFecha] = useState(new Date().toISOString().split('T')[0]);
+  const [fecha, setFecha] = useState(hoyEC());
   const [medicoNombre, setMedicoNombre] = useState(usuario ? `${usuario.nombre} ${usuario.apellido}` : '');
   const [motivoConsulta, setMotivoConsulta] = useState('');
   const [evolucion, setEvolucion] = useState('');
@@ -567,7 +569,7 @@ function ModalConsulta({ paciente, usuario, onClose, onGuardado }) {
       paciente_id: paciente.id,
       medico_id: usuario?.id || null,
       medico_nombre: medicoNombre || null,
-      fecha: fecha || new Date().toISOString().split('T')[0],
+      fecha: fecha || hoyEC(),
       motivo_consulta: motivoConsulta || null,
       evolucion: evolucion || null,
       examen_fisico: examenFisico || null,
@@ -594,7 +596,7 @@ function ModalConsulta({ paciente, usuario, onClose, onGuardado }) {
       if (nuevoEstado) {
         await supabase.from('pacientes').update({ grupo: nuevoEstado }).eq('id', paciente.id);
       }
-      await supabase.from('citas').update({ estado: 'atendida' }).eq('paciente_id', paciente.id).eq('fecha', new Date().toISOString().split('T')[0]).in('estado', ['pendiente', 'preatendido', 'confirmada']);
+      await marcarCitaAtendida(paciente.id);
       onGuardado();
     }
     setGuardando(false);

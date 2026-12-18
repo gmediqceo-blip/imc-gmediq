@@ -1,3 +1,4 @@
+import { hoyEC } from '../lib/fecha';
 // ════════════════════════════════════════════════════════════════════════
 // PDFNutricion.js — Generadores PDF profesionales con marca IMC
 //
@@ -729,7 +730,7 @@ export function generarPDFPlanSMAE({ plan, paciente, porciones, ejemplos, interc
   const edad = calcAge(paciente.fecha_nacimiento);
   const sexo = paciente.sexo === 'M' ? 'Masculino' : paciente.sexo === 'F' ? 'Femenino' : '—';
   const numeroDoc = generarNumero('NUT');
-  const fechaHoy = formatDate(new Date().toISOString().split('T')[0]);
+  const fechaHoy = formatDate(hoyEC());
 
   // Agrupar intercambios por categoría
   const catLabels = {
@@ -990,7 +991,7 @@ export function generarPDFGuiaFase({ fase, paciente, registroFase, usuario }) {
   const edad = calcAge(paciente.fecha_nacimiento);
   const sexo = paciente.sexo === 'M' ? 'Masculino' : paciente.sexo === 'F' ? 'Femenino' : '—';
   const numeroDoc = generarNumero('FAS');
-  const fechaHoy = formatDate(new Date().toISOString().split('T')[0]);
+  const fechaHoy = formatDate(hoyEC());
 
   const tiemposOrden = ['desayuno', 'media_manana', 'almuerzo', 'media_tarde', 'merienda', 'cena'];
   const tiemposLabels = {

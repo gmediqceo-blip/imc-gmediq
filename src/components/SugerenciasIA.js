@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#6E6E70',
@@ -158,7 +159,7 @@ REGLAS IMPORTANTES:
           valoracion_id: valoracion?.id,
           terapeuta_id: usuario?.id,
           terapeuta_nombre: usuario ? `${usuario.nombre} ${usuario.apellido}` : 'IA IMC',
-          fecha: new Date().toISOString().split('T')[0],
+          fecha: hoyEC(),
           fase: planIA.fase || '1',
           entorno: planIA.entorno || 'gym',
           notas_generales: planIA.notas || 'Plan generado con asistencia de IA — revisar y ajustar según criterio clínico',

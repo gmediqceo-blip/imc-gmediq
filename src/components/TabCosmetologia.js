@@ -13,6 +13,8 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from './v2/Icon';
+import { marcarCitaAtendida } from '../lib/agenda';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#7C8DA1',
@@ -157,7 +159,7 @@ export default function TabCosmetologia({ paciente, usuario }) {
 // ── MODAL NUEVA / EDITAR SESIÓN ──────────────────────────────────────────────
 function ModalSesion({ paciente, usuario, tratamientos, sesion, onClose, onGuardado }) {
   const [tratamientoId, setTratamientoId] = useState(sesion?.tratamiento_id || tratamientos[0]?.id || '');
-  const [fecha, setFecha] = useState(sesion?.fecha || new Date().toISOString().split('T')[0]);
+  const [fecha, setFecha] = useState(sesion?.fecha || hoyEC());
   const [zona, setZona] = useState(sesion?.zona_tratada || '');
   const [zonaOtra, setZonaOtra] = useState('');
   const [parametros, setParametros] = useState(sesion?.parametros || '');
@@ -186,7 +188,7 @@ function ModalSesion({ paciente, usuario, tratamientos, sesion, onClose, onGuard
     else resp = await supabase.from('sesiones_cosmetologia').insert([{ ...registro, creado_por: usuario?.id || null }]);
     if (resp.error) { setError('Error al guardar: ' + resp.error.message); setGuardando(false); }
     else {
-      await supabase.from('citas').update({ estado: 'atendida' }).eq('paciente_id', paciente.id).eq('fecha', new Date().toISOString().split('T')[0]).in('estado', ['pendiente', 'preatendido', 'confirmada']);
+      await marcarCitaAtendida(paciente.id);
       onGuardado();
     }
   };

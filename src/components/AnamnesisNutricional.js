@@ -13,6 +13,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#6E6E70',
@@ -119,7 +120,7 @@ export default function AnamnesisNutricional({ paciente, usuario, onVolver, onGu
         paciente_id: paciente.id,
         tipo: 'anamnesis',
         numero: 1,
-        fecha: new Date().toISOString().split('T')[0],
+        fecha: hoyEC(),
         peso_kg: form.peso_kg || null,
         talla_cm: form.talla_cm || null,
         imc: calcularIMC() || null,

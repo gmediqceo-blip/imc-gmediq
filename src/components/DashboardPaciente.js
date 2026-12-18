@@ -35,6 +35,7 @@ import {
   AlertTriangle, StickyNote, ChevronDown, ChevronUp, Info,
   Angry, Frown, Meh, Smile, Laugh,
 } from 'lucide-react';
+import { hoyEC } from '../lib/fecha';
 
 const ROJO = '#B02020';
 const VERDE = '#1A7A4A';
@@ -43,7 +44,7 @@ const NARANJA = '#C25A00';
 const WHATSAPP_VERDE = '#25D366';
 
 const WHATSAPP_CLINICA = '593984058395';
-const hoy = () => new Date().toISOString().split('T')[0];
+const hoy = () => hoyEC();
 const fmtFecha = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: '2-digit', month: 'long' }) : '';
 const fmtFechaCorta = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es-EC', { day: '2-digit', month: 'short' }) : '';
 // La fecha viene en minúscula del locale. Antes se usaba textTransform:'capitalize',
@@ -76,8 +77,8 @@ function calcularRacha(checkins) {
   let racha = 0;
   const d = new Date();
   // La racha se mantiene si registró hoy o ayer
-  if (!fechas.has(d.toISOString().split('T')[0])) d.setDate(d.getDate() - 1);
-  while (fechas.has(d.toISOString().split('T')[0])) {
+  if (!fechas.has(hoyEC(d))) d.setDate(d.getDate() - 1);
+  while (fechas.has(hoyEC(d))) {
     racha++;
     d.setDate(d.getDate() - 1);
   }
@@ -143,7 +144,7 @@ export default function DashboardPaciente({ paciente, onLogout }) {
     const [chk, cita, planInt, fases, plantillas, entreno, cat, consultas] = await Promise.all([
       supabase.from('checkins_paciente').select('*').eq('paciente_id', paciente.id)
         .order('fecha', { ascending: false }).limit(60),
-      supabase.from('citas').select('*').eq('paciente_id', paciente.id)
+      supabase.from('citas').select('*, detalle:agenda_servicios(nombre)').eq('paciente_id', paciente.id).not('estado', 'in', '(cancelada,no_asistio,atendida)')
         .gte('fecha', hoy()).order('fecha').order('hora').limit(1),
       supabase.from('planes_intercambio').select('*').eq('paciente_id', paciente.id)
         .order('fecha', { ascending: false }).limit(1),
@@ -272,7 +273,7 @@ export default function DashboardPaciente({ paciente, onLogout }) {
                 <p style={{ margin: 0, fontWeight: 600, fontSize: 14 }}>{capitalizar(fmtFecha(proximaCita.fecha))}</p>
                 <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Clock size={13} strokeWidth={1.75} color="var(--ink-3)" />
-                  {String(proximaCita.hora || '').slice(0, 5)} · {proximaCita.servicio || 'Consulta'}
+                  {String(proximaCita.hora || '').slice(0, 5)} · {proximaCita.detalle?.nombre || 'Consulta'}
                 </p>
               </div>
             </div>

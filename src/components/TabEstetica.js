@@ -13,6 +13,8 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Icon } from './v2/Icon';
 import { LOGO_SRC } from './Documentos';
+import { marcarCitaAtendida } from '../lib/agenda';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#7C8DA1',
@@ -20,7 +22,7 @@ const B = {
   green: '#1A7A4A', red: '#B02020', orange: '#C25A00', gold: '#C9A86A',
 };
 const FUENTE = "'Poppins', system-ui, sans-serif";
-const hoy = () => new Date().toISOString().split('T')[0];
+const hoy = () => hoyEC();
 const fmtDate = d => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('es-EC', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 const sumarDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().split('T')[0]; };
 const money = n => (n === null || n === undefined || n === '') ? '—' : '$' + Number(n).toFixed(2);
@@ -707,7 +709,7 @@ function ModalSesion({ paciente, plan, numero, previa, alertas, onCerrar, onList
     setGuardando(true); setError('');
     const { error: e } = await supabase.from('est_sesiones').insert([{ plan_id: plan.id, paciente_id: paciente.id, fecha, numero, chequeo: chk, alertas_leidas: true, parametros: params, reaccion, dolor: dolor === '' ? null : Number(dolor), observaciones: obs.trim() || null, proxima_fecha: proxima }]);
     if (e) { setGuardando(false); return setError('Error: ' + e.message); }
-    await supabase.from('citas').update({ estado: 'atendida' }).eq('paciente_id', paciente.id).eq('fecha', hoy()).in('estado', ['pendiente', 'preatendido', 'confirmada']);
+    await marcarCitaAtendida(paciente.id);
     onListo();
   };
 

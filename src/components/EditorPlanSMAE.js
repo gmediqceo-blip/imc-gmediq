@@ -16,6 +16,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { hoyEC } from '../lib/fecha';
 
 const B = {
   navy: '#0B1F3B', blue: '#1E7CB5', teal: '#4B647A', gray: '#6E6E70',
@@ -50,7 +51,7 @@ export default function EditorPlanSMAE({ paciente, protocolo, usuario, planExist
   const [nombre, setNombre]                 = useState(planExistente?.nombre || 'Plan SMAE Personalizado');
   const [objetivo, setObjetivo]             = useState(planExistente?.objetivo || '');
   const [kcalObjetivo, setKcalObjetivo]     = useState(planExistente?.kcal_objetivo || 2000);
-  const [fechaInicio, setFechaInicio]       = useState(planExistente?.fecha_inicio || new Date().toISOString().split('T')[0]);
+  const [fechaInicio, setFechaInicio]       = useState(planExistente?.fecha_inicio || hoyEC());
   const [recomendaciones, setRecomendaciones] = useState(planExistente?.recomendaciones || '');
   const [hidratacion, setHidratacion]       = useState(planExistente?.hidratacion || 'Consumir mínimo 2 litros de agua al día.');
   const [suplementacion, setSuplementacion] = useState(planExistente?.suplementacion || '');

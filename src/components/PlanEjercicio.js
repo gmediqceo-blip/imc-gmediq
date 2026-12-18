@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { generarGuia } from './Documentos';
 import { Icon } from './v2/Icon';
+import { hoyEC } from '../lib/fecha';
 
 // ═══════════════════════════════════════════════════════════════════════
 // PlanEjercicio.js — armador de rutinas, capa visual v2
@@ -215,7 +216,7 @@ function PlanCard({ plan, paciente, ejercicios, valoracion, onEditar }) {
 // ── MODAL ARMADOR DE PLAN ─────────────────────────────────────────────────────
 function ModalArmadorPlan({ paciente, valoracion, ejercicios, usuario, onClose, onGuardado }) {
   const [config, setConfig] = useState({
-    fecha: new Date().toISOString().split('T')[0],
+    fecha: hoyEC(),
     terapeuta_nombre: usuario ? `${usuario.nombre} ${usuario.apellido}` : '',
     fase: '1', entorno: 'gym', notas_generales: '',
   });

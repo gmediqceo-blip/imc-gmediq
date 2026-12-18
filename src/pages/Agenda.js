@@ -1,638 +1,296 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, ChevronLeft, ChevronRight, Lock, Plus, Settings2, User, Users, Zap } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import {
-  Calendar, Stethoscope, Activity, Salad, Zap, Sparkles, ClipboardList,
-  ChevronLeft, ChevronRight, Plus, X, Check, Pencil, Trash2, Save,
-  UserRound, StickyNote, Info, ArrowRight, Search,
-} from 'lucide-react';
+import { aHora, aMin, cargarAlertas, cargarCatalogo, cargarCitas, corto, ESTADOS, estadoDe, finDe, iniciales, ROLES_AGENDA, tabDe } from '../lib/agenda';
+import { aFecha, diaSemana, formato, hoyEC, lunesDe, sumarDias } from '../lib/fecha';
+import { btn, btnPri, chip, FUENTE, ico, Leyendas } from '../components/agenda/piezas';
+import TarjetaCita from '../components/agenda/TarjetaCita';
+import FichaCita from '../components/agenda/FichaCita';
+import FormCita from '../components/agenda/FormCita';
+import AjustesAgenda from '../components/agenda/AjustesAgenda';
+import '../styles/agenda.css';
 
 // ═══════════════════════════════════════════════════════════════════════
-// Agenda — capa visual v2 ("clínico premium", aprobada 04/08/2026)
+// Agenda — calendario por profesional, por equipo y por semana.
 //
-// Lo que NO cambió: props, estados, permisos por rol (isAdmin / puedeCrearCitas),
-// fetchCitas con su select anidado y filtros, agrupación por profesional, insert
-// y update de citas, borrado, y la lista HORAS de 07:00 a 17:30 cada 30 minutos.
-// Lo que cambió: sólo la presentación — tokens de src/styles/v2.css, iconos
-// lucide-react en lugar de emoji, jerarquía por elevación, y Poppins.
+// Cada profesional ve solo su agenda; administración y quien tenga el permiso
+// "ve toda la agenda" ven la de todos. Eso y los choques de horario los hace
+// cumplir la base (migración agenda_fase1): aquí solo se dibuja.
 // ═══════════════════════════════════════════════════════════════════════
 
-const ROJO = '#B02020';
-const NARANJA = '#C25A00';
-const VERDE = '#1A7A4A';
+const ALTO = 40;            // px por hora
+const CAB = 46;             // alto de la cabecera de columnas
+const px = min => min * ALTO / 60;
 
-// El color del servicio es información (identifica la disciplina), no decoración.
-const SERVICIOS = [
-  { value: 'consulta_medica', label: 'Consulta Médica', color: '#4B647A', icon: Stethoscope },
-  { value: 'valoracion_fisio', label: 'Valoración Fisioterapéutica', color: '#1E7CB5', icon: Activity },
-  { value: 'nutricion', label: 'Consulta Nutrición', color: VERDE, icon: Salad },
-  { value: 'aparatologia', label: 'Aparatología EmZero', color: '#7B2D8B', icon: Zap },
-  { value: 'masaje_tonificante', label: 'Masaje Tonificante', color: '#C9A86A', icon: Sparkles },
-];
+// Dónde se quedó la persona, para volver al mismo punto desde un expediente.
+let memoria = null;
 
-const ESTADOS = [
-  { value: 'pendiente', label: 'Pendiente', color: NARANJA },
-  { value: 'preatendido', label: 'Pre-atendido', color: '#1E7CB5' },
-  { value: 'atendida', label: 'Atendida', color: VERDE },
-  { value: 'cancelada', label: 'Cancelada', color: ROJO },
-];
-
-const HORAS = Array.from({ length: 22 }, (_, i) => {
-  const h = Math.floor(i / 2) + 7;
-  const m = i % 2 === 0 ? '00' : '30';
-  return `${String(h).padStart(2, '0')}:${m}`;
-});
-
-const getServicio = v => SERVICIOS.find(s => s.value === v) || { label: v, color: '#4B647A', icon: ClipboardList };
-const getEstado = v => ESTADOS.find(s => s.value === v) || { label: v, color: '#4B647A' };
-const fmtFecha = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }) : '';
-const today = () => new Date().toISOString().split('T')[0];
-const capitalizar = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-
-// ── Estilos compartidos (v2) ──────────────────────────────────────────────────
-const labelStyle = { display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--ink-3)', letterSpacing: '.06em', marginBottom: 6 };
-const inputStyle = { width: '100%', height: 40, padding: '0 11px', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', fontSize: 13.5, color: 'var(--ink)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' };
-const areaStyle = { width: '100%', padding: '10px 11px', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', fontSize: 13.5, color: 'var(--ink)', outline: 'none', resize: 'none', boxSizing: 'border-box', fontFamily: 'inherit', lineHeight: 1.5 };
-const btnPrimario = { height: 40, padding: '0 20px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'linear-gradient(180deg,#14355F,var(--ink))', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 8px 18px -10px rgba(11,31,59,.55)' };
-const btnFantasma = { height: 40, padding: '0 18px', display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--surface)', color: 'var(--ink-2)', border: '1px solid var(--line)', borderRadius: 10, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit' };
-const FUENTE = 'Poppins, system-ui, sans-serif';
-
-const Overlay = ({ children }) => (
-  <div style={{ position: 'fixed', inset: 0, background: 'rgba(11,31,59,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20, fontFamily: FUENTE, color: 'var(--ink)' }}>
-    {children}
-  </div>
-);
-
-const CabeceraModal = ({ titulo, onClose }) => (
-  <div style={{ background: 'linear-gradient(180deg,#14355F,var(--ink))', padding: '18px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-    <p style={{ color: '#fff', fontWeight: 600, fontSize: 16, margin: 0, letterSpacing: '-.01em' }}>{titulo}</p>
-    <button onClick={onClose} aria-label="Cerrar"
-      style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.1)', border: 'none', borderRadius: 9, color: '#fff', cursor: 'pointer' }}>
-      <X size={16} strokeWidth={2} />
-    </button>
-  </div>
-);
-
-// ── AGENDA ────────────────────────────────────────────────────────────────────
-export default function Agenda({ usuario, onAbrirPaciente }) {
-  const [fecha, setFecha] = useState(today());
-  const [citas, setCitas] = useState([]);
-  const [usuarios, setUsuarios] = useState([]);
-  const [cargando, setCargando] = useState(true);
-  const [modalNueva, setModalNueva] = useState(false);
-  const [citaEditar, setCitaEditar] = useState(null);
-  const [toast, setToast] = useState(null);
-  const [filtroProf, setFiltroProf] = useState('todos');
-
-  const isAdmin = usuario?.rol === 'admin' || usuario?.rol === 'secretaria' || usuario?.rol === 'cosmetologa';
-  const puedeCrearCitas = isAdmin || usuario?.rol === 'fisioterapeuta' || usuario?.rol === 'medico' || usuario?.rol === 'nutricionista';
-  const showToast = (msg, color = VERDE) => { setToast({ msg, color }); setTimeout(() => setToast(null), 3000); };
-
-  const fetchCitas = useCallback(async () => {
-    setCargando(true);
-    let query = supabase
-      .from('citas')
-      .select(`*, paciente:paciente_id(id, nombre, apellido, cedula, historia_clinica, grupo), profesional:profesional_id(id, nombre, apellido, rol, especialidad)`)
-      .eq('fecha', fecha)
-      .order('hora');
-
-    if (!isAdmin) {
-      query = query.eq('profesional_id', usuario.id);
-    } else if (filtroProf !== 'todos') {
-      query = query.eq('profesional_id', filtroProf);
-    }
-
-    const { data } = await query;
-    setCitas(data || []);
-    setCargando(false);
-  }, [fecha, isAdmin, usuario?.id, filtroProf]);
-
-  useEffect(() => { fetchCitas(); }, [fetchCitas]);
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    supabase.from('usuarios').select('id, nombre, apellido, rol, especialidad').order('nombre').then(({ data }) => setUsuarios(data || []));
-  }, [isAdmin]);
-
-  const citasPorProfesional = () => {
-    if (!isAdmin || filtroProf !== 'todos') return { 'Mis citas': citas };
-    const grupos = {};
-    citas.forEach(c => {
-      const key = c.profesional ? `${c.profesional.nombre} ${c.profesional.apellido}` : 'Sin asignar';
-      if (!grupos[key]) grupos[key] = [];
-      grupos[key].push(c);
-    });
-    return grupos;
-  };
-
-  const gruposCitas = citasPorProfesional();
-  const totalCitas = citas.length;
-  const atendidas = citas.filter(c => c.estado === 'atendida').length;
-  const pendientes = citas.filter(c => c.estado === 'pendiente' || c.estado === 'confirmada').length;
-
-  const moverDia = n => { const d = new Date(fecha + 'T12:00:00'); d.setDate(d.getDate() + n); setFecha(d.toISOString().split('T')[0]); };
-  const navBtn = { width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.08)', border: 'none', borderRadius: 8, color: '#fff', cursor: 'pointer' };
-
-  return (
-    <div style={{ minHeight: '100vh', background: 'var(--canvas)', fontFamily: FUENTE, color: 'var(--ink)' }}>
-      <div style={{ background: 'var(--ink)', padding: '18px 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14, boxShadow: '0 18px 40px -24px rgba(11,31,59,.55)' }}>
-        <div>
-          <p style={{ color: '#fff', fontWeight: 600, fontSize: 19, margin: 0, letterSpacing: '-.01em' }}>Agenda</p>
-          <p style={{ color: 'rgba(255,255,255,.55)', fontSize: 12.5, margin: '3px 0 0' }}>{capitalizar(fmtFecha(fecha))}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)', borderRadius: 10, padding: 4 }}>
-            <button onClick={() => moverDia(-1)} aria-label="Día anterior" style={navBtn}><ChevronLeft size={16} strokeWidth={1.75} /></button>
-            <input type="date" value={fecha} onChange={e => setFecha(e.target.value)}
-              style={{ background: 'none', border: 'none', color: '#fff', fontSize: 12.5, outline: 'none', fontFamily: 'inherit', cursor: 'pointer', colorScheme: 'dark' }} />
-            <button onClick={() => moverDia(1)} aria-label="Día siguiente" style={navBtn}><ChevronRight size={16} strokeWidth={1.75} /></button>
-          </div>
-          <button onClick={() => setFecha(today())}
-            style={{ height: 38, padding: '0 15px', background: 'rgba(255,255,255,.08)', color: '#fff', border: '1px solid rgba(255,255,255,.16)', borderRadius: 10, fontWeight: 500, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
-            Hoy
-          </button>
-          {puedeCrearCitas && (
-            <button onClick={() => setModalNueva(true)}
-              style={{ height: 38, padding: '0 16px', display: 'inline-flex', alignItems: 'center', gap: 8, background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit' }}>
-              <Plus size={16} strokeWidth={1.75} /> Nueva cita
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div style={{ background: 'var(--surface)', borderBottom: '1px solid var(--line)', padding: '14px 28px', display: 'flex', gap: 28, alignItems: 'center', flexWrap: 'wrap' }}>
-        {[['Total del día', totalCitas, 'var(--ink)'], ['Pendientes', pendientes, NARANJA], ['Atendidas', atendidas, VERDE]].map(([l, n, c]) => (
-          <div key={l} style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-            <span style={{ fontWeight: 600, fontSize: 21, color: c, letterSpacing: '-.02em' }}>{n}</span>
-            <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{l}</span>
-          </div>
-        ))}
-        {isAdmin && (
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 9 }}>
-            <label style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Profesional</label>
-            <select value={filtroProf} onChange={e => setFiltroProf(e.target.value)}
-              style={{ height: 36, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', fontSize: 13, color: 'var(--ink)', outline: 'none', fontFamily: 'inherit' }}>
-              <option value="todos">Todos</option>
-              {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre} {u.apellido}</option>)}
-            </select>
-          </div>
-        )}
-      </div>
-
-      <div style={{ padding: '22px 28px 40px', maxWidth: 980, margin: '0 auto' }}>
-        {cargando ? (
-          <p style={{ textAlign: 'center', padding: 60, color: 'var(--ink-3)', fontSize: 13.5 }}>Cargando agenda…</p>
-        ) : citas.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 24px', background: 'var(--surface)', borderRadius: 14, border: '1px solid var(--line)', boxShadow: '0 1px 2px rgba(11,31,59,.05)' }}>
-            <span style={{ display: 'inline-flex', width: 48, height: 48, borderRadius: 14, background: 'var(--accent-wash)', color: 'var(--accent)', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
-              <Calendar size={22} strokeWidth={1.75} />
-            </span>
-            <p style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>Día libre</p>
-            <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: '6px 0 18px' }}>No hay citas agendadas para este día.</p>
-            {puedeCrearCitas && (
-              <button onClick={() => setModalNueva(true)} style={btnPrimario}>
-                <Plus size={16} strokeWidth={1.75} /> Agendar cita
-              </button>
-            )}
-          </div>
-        ) : (
-          Object.entries(gruposCitas).map(([prof, citasProf]) => (
-            <div key={prof} style={{ marginBottom: 26 }}>
-              {isAdmin && filtroProf === 'todos' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.12em', whiteSpace: 'nowrap' }}>
-                    {prof} · {citasProf.length} cita{citasProf.length !== 1 ? 's' : ''}
-                  </span>
-                  <div style={{ flex: 1, height: 1, background: 'var(--line)' }} />
-                </div>
-              )}
-              <div style={{ display: 'grid', gap: 10 }}>
-                {citasProf.map(cita => (
-                  <CitaCard
-                    key={cita.id}
-                    cita={cita}
-                    isAdmin={isAdmin}
-                    onEditar={() => setCitaEditar(cita)}
-                    onAbrirPaciente={onAbrirPaciente}
-                    onCambiarEstado={async (estado) => {
-                      await supabase.from('citas').update({ estado }).eq('id', cita.id);
-                      fetchCitas();
-                      showToast(`Cita marcada como ${getEstado(estado).label}`);
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-
-      {modalNueva && (
-        <ModalCita
-          usuario={usuario}
-          isAdmin={isAdmin}
-          fecha={fecha}
-          usuarios={usuarios}
-          onClose={() => setModalNueva(false)}
-          onGuardado={() => { fetchCitas(); setModalNueva(false); showToast('Cita agendada'); }}
-        />
-      )}
-
-      {citaEditar && (
-        <ModalEditarCita
-          cita={citaEditar}
-          usuarios={usuarios}
-          onClose={() => setCitaEditar(null)}
-          onGuardado={() => { fetchCitas(); setCitaEditar(null); showToast('Cita actualizada'); }}
-          onEliminar={async () => {
-            await supabase.from('citas').delete().eq('id', citaEditar.id);
-            fetchCitas(); setCitaEditar(null); showToast('Cita eliminada', ROJO);
-          }}
-        />
-      )}
-
-      {toast && (
-        <div style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 9, background: 'var(--ink)', color: '#fff', padding: '12px 20px', borderRadius: 12, fontWeight: 500, fontSize: 13.5, zIndex: 9999, boxShadow: '0 18px 40px -24px rgba(11,31,59,.55)' }}>
-          <Check size={16} strokeWidth={2} color={toast.color === ROJO ? '#FCA5A5' : '#6EE7A8'} />
-          {toast.msg}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── CITA CARD ────────────────────────────────────────────────────────────────
-function CitaCard({ cita, isAdmin, onEditar, onAbrirPaciente, onCambiarEstado }) {
-  const servicio = getServicio(cita.servicio);
-  const estado = getEstado(cita.estado);
-  const paciente = cita.paciente;
-  const cancelada = cita.estado === 'cancelada';
-  const IconoServicio = servicio.icon;
-  const grupoLabels = { transformacion: 'Transformación', prequirurgico: 'Pre-quirúrgico', postquirurgico: 'Post-quirúrgico' };
-
-  const btnAccion = (color) => ({
-    height: 32, padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 6,
-    background: color + '12', color, border: 'none', borderRadius: 9,
-    fontWeight: 500, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
+// Reparte en carriles las citas que coinciden (p. ej. dos equipos iguales).
+function carriles(citas) {
+  const r = []; let grupo = [], fin = -1;
+  const cerrar = () => { const n = Math.max(0, ...grupo.map(g => g.carril)) + 1; grupo.forEach(g => { g.de = n; }); grupo = []; };
+  [...citas].sort((a, b) => aMin(a.hora) - aMin(b.hora)).forEach(c => {
+    const a = aMin(c.hora), b = a + (c.duracion || 60);
+    if (a >= fin) cerrar();
+    const usados = grupo.filter(g => g.b > a).map(g => g.carril);
+    let k = 0; while (usados.includes(k)) k++;
+    const g = { c, a, b, carril: k }; grupo.push(g); r.push(g); fin = Math.max(fin, b);
   });
-
-  return (
-    <div style={{ background: 'var(--surface)', borderRadius: 14, border: '1px solid var(--line)', boxShadow: '0 1px 2px rgba(11,31,59,.05)', overflow: 'hidden', opacity: cancelada ? .62 : 1 }}>
-      <div style={{ padding: '15px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 15, minWidth: 240 }}>
-          <div style={{ textAlign: 'center', minWidth: 52 }}>
-            <p style={{ fontWeight: 600, fontSize: 19, margin: 0, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums', color: cancelada ? 'var(--ink-3)' : 'var(--ink)' }}>
-              {cita.hora?.slice(0, 5)}
-            </p>
-            <p style={{ fontSize: 11, color: 'var(--ink-3)', margin: '2px 0 0' }}>{cita.duracion || 60} min</p>
-          </div>
-          <div style={{ width: 1, alignSelf: 'stretch', background: 'var(--line)' }} />
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ display: 'inline-flex', width: 26, height: 26, borderRadius: 8, background: servicio.color + '12', color: servicio.color, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <IconoServicio size={14} strokeWidth={1.75} />
-              </span>
-              <p style={{ fontWeight: 600, fontSize: 13.5, margin: 0 }}>{servicio.label}</p>
-            </div>
-            {isAdmin && cita.profesional && (
-              <p style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ink-3)', margin: '5px 0 0' }}>
-                <UserRound size={12} strokeWidth={1.75} />
-                {cita.profesional.nombre} {cita.profesional.apellido} · {cita.profesional.especialidad || cita.profesional.rol}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div style={{ flex: 1, minWidth: 200 }}>
-          {paciente ? (
-            <div>
-              <p style={{ fontWeight: 600, fontSize: 13.5, margin: '0 0 4px' }}>{paciente.nombre} {paciente.apellido}</p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>{paciente.historia_clinica || '—'}</span>
-                {paciente.cedula && <span style={{ fontSize: 12, color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>CI {paciente.cedula}</span>}
-                {paciente.grupo && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', height: 22, padding: '0 9px', borderRadius: 7, background: 'var(--surface-2)', border: '1px solid var(--line)', fontSize: 11.5, color: 'var(--ink-2)' }}>
-                    {grupoLabels[paciente.grupo] || paciente.grupo}
-                  </span>
-                )}
-              </div>
-            </div>
-          ) : (
-            <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: 0 }}>Sin paciente asignado</p>
-          )}
-          {cita.notas && (
-            <p style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: 'var(--ink-2)', margin: '7px 0 0', lineHeight: 1.45 }}>
-              <StickyNote size={12} strokeWidth={1.75} color="var(--ink-3)" style={{ flexShrink: 0, marginTop: 2 }} />
-              {cita.notas}
-            </p>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, padding: '0 10px', borderRadius: 8, background: estado.color + '14', color: estado.color, fontSize: 11.5, fontWeight: 500, whiteSpace: 'nowrap' }}>
-            <span style={{ width: 5, height: 5, borderRadius: 3, background: estado.color }} />
-            {estado.label}
-          </span>
-
-          {paciente && onAbrirPaciente && !cancelada && (
-            <button onClick={() => onAbrirPaciente(paciente)} style={btnAccion('var(--ink)')}>
-              <ClipboardList size={14} strokeWidth={1.75} /> Expediente
-            </button>
-          )}
-          {cita.estado === 'pendiente' && (
-            <button onClick={() => onCambiarEstado('preatendido')} style={btnAccion('#1E7CB5')}>
-              <ArrowRight size={14} strokeWidth={1.75} /> Pre-atendido
-            </button>
-          )}
-          {cita.estado === 'preatendido' && (
-            <button onClick={() => onCambiarEstado('atendida')} style={btnAccion(VERDE)}>
-              <Check size={14} strokeWidth={2} /> Atendida
-            </button>
-          )}
-          {isAdmin && (
-            <button onClick={onEditar} aria-label="Editar cita"
-              style={{ width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)', color: 'var(--ink-2)', border: '1px solid var(--line)', borderRadius: 9, cursor: 'pointer' }}>
-              <Pencil size={14} strokeWidth={1.75} />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+  cerrar();
+  return r;
 }
 
-// ─── MODAL NUEVA CITA ─────────────────────────────────────────────────────────
-function ModalCita({ usuario, isAdmin, fecha, usuarios, onClose, onGuardado }) {
-  const [fechaCita, setFechaCita] = useState(fecha);
-  const [hora, setHora] = useState('08:00');
-  const [duracion, setDuracion] = useState('60');
-  const [servicio, setServicio] = useState('consulta_medica');
-  // No-admin users can only assign to themselves
-  const [profesionalId, setProfesionalId] = useState(usuario.id);
-  const [notas, setNotas] = useState('');
-  // Paciente
-  const [busquedaPac, setBusquedaPac] = useState('');
-  const [pacientes, setPacientes] = useState([]);
-  const [pacienteSeleccionado, setPacienteSeleccionado] = useState(null);
-  const [buscando, setBuscando] = useState(false);
-  const [guardando, setGuardando] = useState(false);
+export default function Agenda({ usuario, onAbrirPaciente }) {
+  const [cat, setCat] = useState(null);
+  const [fallo, setFallo] = useState('');
+  const [citas, setCitas] = useState([]);
+  const [alertas, setAlertas] = useState({});
+  const [cargando, setCargando] = useState(true);
+  const [fecha, setFecha] = useState(memoria?.fecha || hoyEC());
+  const [vista, setVista] = useState(memoria?.vista || null);       // prof | equipo | semana
+  const [alcance, setAlcance] = useState(memoria?.alcance || null);  // todos | mio
+  const [prof, setProf] = useState(memoria?.prof || usuario.id);
+  const [ocultos, setOcultos] = useState(['cancelada']);
+  const [sel, setSel] = useState(null);
+  const [ficha, setFicha] = useState(null);
+  const [form, setForm] = useState(null);
+  const [ajustes, setAjustes] = useState(false);
+  const [toast, setToast] = useState(null);
+  const turno = useRef(0);
+  const hoy = hoyEC();
 
-  const buscarPaciente = async (q) => {
-    setBusquedaPac(q);
-    setPacienteSeleccionado(null);
-    if (!q || q.length < 2) { setPacientes([]); return; }
-    setBuscando(true);
-    const { data } = await supabase.from('pacientes')
-      .select('id, nombre, apellido, cedula, historia_clinica, grupo')
-      .or(`nombre.ilike.%${q}%,apellido.ilike.%${q}%,cedula.ilike.%${q}%,historia_clinica.ilike.%${q}%`)
-      .limit(8);
-    setPacientes(data || []);
-    setBuscando(false);
+  const avisar = (msg, mal) => setToast({ msg, mal });
+  useEffect(() => {
+    if (!toast) return undefined;
+    const id = setTimeout(() => setToast(null), toast.mal ? 6000 : 3000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  const verTodo = !!cat && (['admin', 'secretaria'].includes(usuario.rol) || cat.venTodo.includes(usuario.id));
+  const todos = verTodo && alcance === 'todos';
+  const semana = vista === 'semana';
+
+  const traerCatalogo = useCallback(async () => {
+    try {
+      const c = await cargarCatalogo();
+      setCat(c); setFallo('');
+      // Administración y recepción entran viendo a todos; el resto, su propia agenda.
+      setAlcance(a => a || (['admin', 'secretaria'].includes(usuario.rol) ? 'todos' : 'mio'));
+      // En el celular la semana no cabe: se entra por el día.
+      setVista(v => v || (['admin', 'secretaria'].includes(usuario.rol) || window.innerWidth < 768 ? 'prof' : 'semana'));
+    } catch (e) { setFallo('No se pudo cargar la agenda: ' + e.message); }
+  }, [usuario.rol]);
+  useEffect(() => { traerCatalogo(); }, [traerCatalogo]);
+
+  const lunes = lunesDe(fecha);
+  const desde = semana ? lunes : fecha, hasta = semana ? sumarDias(lunes, 6) : fecha;
+  const traer = useCallback(async (silencio) => {
+    const n = ++turno.current;
+    if (!silencio) setCargando(true);
+    try {
+      const d = await cargarCitas(desde, hasta);
+      if (n !== turno.current) return;
+      setCitas(d); setFallo('');
+      const a = await cargarAlertas([...new Set(d.map(c => c.paciente_id).filter(Boolean))]);
+      if (n === turno.current) setAlertas(a);
+    } catch (e) {
+      if (n === turno.current && !silencio) setFallo('No se pudieron cargar las citas: ' + e.message);
+    } finally { if (n === turno.current) setCargando(false); }
+  }, [desde, hasta]);
+  useEffect(() => { if (cat) traer(); }, [cat, traer]);
+
+  // Otra persona puede estar agendando: se actualiza sola cada minuto y al volver a la ventana.
+  useEffect(() => {
+    if (!cat) return undefined;
+    const f = () => document.visibilityState === 'visible' && traer(true);
+    const id = setInterval(f, 60000);
+    document.addEventListener('visibilitychange', f);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', f); };
+  }, [cat, traer]);
+
+  useEffect(() => { if (vista) memoria = { fecha, vista, alcance, prof }; }, [fecha, vista, alcance, prof]);
+
+  const ver = semana && todos ? prof : usuario.id;
+  const propias = useMemo(() => todos && !semana ? citas : citas.filter(c => c.profesional_id === ver), [citas, todos, semana, ver]);
+  const visibles = propias.filter(c => c.id === sel || c.tipo === 'bloqueo' || !ocultos.includes(c.estado));
+
+  // ── Columnas ────────────────────────────────────────────────────────
+  const cols = useMemo(() => {
+    if (!cat || !vista) return [];
+    if (semana) {
+      return Array.from({ length: 7 }, (_, i) => sumarDias(lunes, i))
+        .filter(f => cat.config.dias.includes(diaSemana(f)) || propias.some(c => c.fecha === f))
+        .map(f => ({ k: f, t: formato(f, { weekday: 'short', day: 'numeric' }), s: f === hoy ? 'Hoy' : formato(f, { month: 'long' }), i: String(aFecha(f).getDate()), hoy: f === hoy, es: c => c.fecha === f, base: { fecha: f, prof: ver } }));
+    }
+    if (vista === 'equipo') {
+      const eq = s => cat.servicios.find(x => x.codigo === s)?.equipo_id;
+      return cat.equipos.filter(e => e.activo).map(e => {
+        const s = cat.servicios.find(x => x.equipo_id === e.id && x.activo);
+        return { k: e.id, t: e.nombre, s: e.cantidad > 1 ? `${e.cantidad} equipos` : 'Equipo', i: iniciales(e.nombre), es: c => c.tipo !== 'bloqueo' && eq(c.servicio) === e.id, base: { servicio: s?.codigo, prof: s?.quien[0] || usuario.id } };
+      });
+    }
+    const us = !todos ? cat.usuarios.filter(u => u.id === usuario.id)
+      : cat.usuarios.filter(u => (u.activo && ROLES_AGENDA.includes(u.rol)) || citas.some(c => c.profesional_id === u.id));
+    const r = us.map(u => ({ k: u.id, t: corto(u), s: u.especialidad?.trim() || '', i: iniciales(corto(u)), es: c => c.profesional_id === u.id, base: { prof: u.id } }));
+    if (citas.some(c => !c.profesional_id)) r.push({ k: 'sin', t: 'Sin asignar', s: '', i: '?', es: c => !c.profesional_id, base: {} });
+    return r;
+  }, [cat, vista, semana, lunes, hoy, propias, citas, todos, ver, usuario.id]);
+
+  if (fallo && !cat) {
+    return <div style={{ padding: 40, textAlign: 'center', fontFamily: FUENTE }}><p role="alert" style={{ marginTop: 0 }}>{fallo}</p><button type="button" onClick={traerCatalogo} style={btnPri}>Reintentar</button></div>;
+  }
+  if (!cat || !vista) return <p style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)', fontFamily: FUENTE }}>Cargando agenda…</p>;
+
+  // Si hay una cita fuera del horario de atención, el calendario se estira para mostrarla.
+  const ini = Math.floor(Math.min(aMin(cat.config.hora_inicio), ...propias.map(c => aMin(c.hora))) / 60) * 60;
+  const fin = Math.ceil(Math.max(aMin(cat.config.hora_fin), ...propias.map(c => aMin(c.hora) + (c.duracion || 60))) / 60) * 60;
+  const altoGrilla = px(fin - ini);
+
+  const cita = citas.find(c => c.id === sel);
+  const enCol = cols.findIndex(c => cita && c.es(cita));
+  const limpiar = () => { setSel(null); setFicha(null); setForm(null); };
+  const abrirForm = x => { setSel(null); setFicha(null); setForm({ llave: Date.now(), tipo: 'cita', fecha, hora: aHora(aMin(cat.config.hora_inicio)), prof: semana ? ver : usuario.id, ...x }); };
+  const mover = c => abrirForm({ tipo: c.tipo, id: c.id, paciente: c.paciente, servicio: c.servicio, prof: c.profesional_id, fecha: c.fecha, hora: c.hora.slice(0, 5), dur: c.duracion, notas: c.notas });
+  const proxima = c => abrirForm({ paciente: c.paciente, servicio: c.servicio, prof: c.profesional_id, fecha: sumarDias(c.fecha, c.servicio === 'depilacion_laser' ? 30 : 7), hora: c.hora.slice(0, 5), dur: c.duracion });
+
+  const cambiarEstado = async (c, estado) => {
+    const antes = c.estado;
+    setCitas(l => l.map(x => x.id === c.id ? { ...x, estado } : x));
+    const { data, error } = await supabase.from('citas').update({ estado }).eq('id', c.id).select('id');
+    if (error || !data?.length) {
+      setCitas(l => l.map(x => x.id === c.id ? { ...x, estado: antes } : x));
+      avisar(error ? error.message : 'No tienes permiso para cambiar esta cita.', true);
+    } else avisar(`${ESTADOS[estado].n}: ${c.paciente ? c.paciente.nombre : 'cita'}`);
+  };
+  const quitar = async c => {
+    const { data, error } = await supabase.from('citas').delete().eq('id', c.id).select('id');
+    if (error || !data?.length) return avisar(error ? error.message : 'No tienes permiso para quitar este bloqueo.', true);
+    limpiar(); avisar('Bloqueo quitado'); return traer(true);
+  };
+  const paso = n => {
+    limpiar();
+    let f = sumarDias(fecha, semana ? n * 7 : n);
+    for (let k = 0; !semana && k < 6 && !cat.config.dias.includes(diaSemana(f)); k++) f = sumarDias(f, n);
+    setFecha(f);
   };
 
-  const guardar = async () => {
-    if (!pacienteSeleccionado) return;
-    setGuardando(true);
-    const { error } = await supabase.from('citas').insert([{
-      paciente_id: pacienteSeleccionado.id,
-      profesional_id: profesionalId,
-      fecha: fechaCita,
-      hora,
-      duracion: parseInt(duracion),
-      servicio,
-      estado: 'pendiente',
-      notas: notas || null,
-      created_by: usuario.id,
-    }]);
-    if (!error) onGuardado();
-    setGuardando(false);
+  const dom = sumarDias(lunes, 6);
+  const titulo = semana ? `${aFecha(lunes).getMonth() === aFecha(dom).getMonth() ? aFecha(lunes).getDate() : formato(lunes, { day: 'numeric', month: 'short' })} al ${formato(dom, { day: 'numeric', month: 'long' })}` : formato(fecha, { weekday: 'long', day: 'numeric', month: 'long' });
+  const vistas = todos ? [['prof', 'Profesionales', Users, 'El día de todo el equipo'], ['equipo', 'Equipos', Zap, 'Ocupación de cada aparato'], ['semana', 'Semana', Calendar, 'La semana de un profesional']]
+    : [['prof', 'Mi día', User, 'Tus citas del día'], ['semana', 'Mi semana', Calendar, 'Tus citas de la semana']];
+  const alerta = cita && cita.paciente_id ? alertas[cita.paciente_id] : null;
+
+  // La tarjeta sale al costado de la cita; en las dos últimas columnas, al lado izquierdo.
+  const posTarjeta = () => {
+    const n = cols.length, der = enCol < n - 2;
+    const altoT = cita.tipo === 'bloqueo' ? 100 : 150 + (cita.notas ? 34 : 0) + (alerta?.length ? 68 : 0);
+    const top = Math.max(CAB, Math.min(CAB + px(aMin(cita.hora) - ini) + 1, CAB + altoGrilla - altoT - 8));
+    return der ? { top, left: `calc(48px + (100% - 48px) * ${enCol + 1} / ${n} + 3px)` } : n === 1 ? { top, right: 8 } : { top, right: `calc((100% - 48px) * ${n - enCol} / ${n} + 3px)` };
   };
 
   return (
-    <Overlay>
-      <div style={{ background: 'var(--surface)', borderRadius: 18, width: '100%', maxWidth: 560, maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 40px 90px -30px rgba(11,31,59,.6)' }}>
-        <CabeceraModal titulo="Nueva cita" onClose={onClose} />
-
-        <div style={{ padding: '20px 24px 24px', overflowY: 'auto' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 16 }}>
-            <div>
-              <label style={labelStyle}>Fecha</label>
-              <input type="date" value={fechaCita} onChange={e => setFechaCita(e.target.value)} style={inputStyle} />
-            </div>
-            <div>
-              <label style={labelStyle}>Hora</label>
-              <select value={hora} onChange={e => setHora(e.target.value)} style={inputStyle}>
-                {HORAS.map(h => <option key={h} value={h}>{h}</option>)}
-              </select>
-            </div>
-            <div>
-              <label style={labelStyle}>Duración</label>
-              <select value={duracion} onChange={e => setDuracion(e.target.value)} style={inputStyle}>
-                {['30','45','60','90','120'].map(d => <option key={d} value={d}>{d} min</option>)}
-              </select>
-            </div>
+    <Leyendas style={{ fontFamily: FUENTE, color: 'var(--ink)', fontSize: 13, minHeight: '100vh', background: 'var(--canvas)' }}>
+      <div className="ag">
+        <header style={{ background: '#fff', borderBottom: '1px solid var(--line)', padding: '7px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 10px' }}>
+          <button type="button" onClick={() => { limpiar(); setFecha(hoyEC()); }} data-t="Volver a hoy" style={btn}>Hoy</button>
+          <div style={{ display: 'flex' }}>
+            <button type="button" onClick={() => paso(-1)} aria-label="Anterior" data-t="Anterior" style={ico}><ChevronLeft size={17} /></button>
+            <button type="button" onClick={() => paso(1)} aria-label="Siguiente" data-t="Siguiente" style={ico}><ChevronRight size={17} /></button>
           </div>
-
-          <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Servicio</label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              {SERVICIOS.map(s => {
-                const on = servicio === s.value;
-                const IconoS = s.icon;
-                return (
-                  <button key={s.value} onClick={() => setServicio(s.value)}
-                    style={{ padding: '11px 13px', border: '1px solid ' + (on ? s.color : 'var(--line)'), borderRadius: 10, background: on ? s.color + '0F' : 'var(--surface)', color: on ? s.color : 'var(--ink-2)', fontWeight: on ? 600 : 500, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 9, boxShadow: on ? '0 0 0 3px ' + s.color + '1A' : 'none' }}>
-                    <IconoS size={15} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {s.label}
-                  </button>
-                );
-              })}
-            </div>
+          <h1 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{titulo}</h1>
+          <input type="date" aria-label="Ir a una fecha" data-t="Ir a otra fecha" value={fecha} onChange={e => { if (e.target.value) { limpiar(); setFecha(e.target.value); } }} style={{ height: 32, width: 134, padding: '0 8px', border: '1px solid #D5E0EC', borderRadius: 8, fontSize: 12.5, color: 'var(--ink)', background: '#fff' }} />
+          <div role="group" aria-label="Vista" style={{ display: 'flex', gap: 2, padding: 3, background: '#E6EDF6', borderRadius: 9, marginLeft: 'auto' }}>
+            {vistas.map(([k, n, I, d]) => <button type="button" key={k} aria-pressed={k === vista} data-t={d} onClick={() => { limpiar(); setVista(k); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, padding: '0 10px', border: 'none', borderRadius: 7, background: k === vista ? '#fff' : 'transparent', color: 'var(--ink)', fontSize: 12.5, fontWeight: k === vista ? 600 : 400, cursor: 'pointer' }}><I size={14} />{n}</button>)}
           </div>
+          <button type="button" onClick={() => abrirForm({ tipo: 'bloqueo' })} data-t="Reservar un horario sin paciente" style={btn}><Lock size={14} />Bloquear</button>
+          <button type="button" onClick={() => abrirForm({})} data-t="Agendar una cita" style={btnPri}><Plus size={15} />Nueva cita</button>
+          {usuario.rol === 'admin' && <button type="button" onClick={() => setAjustes(true)} aria-label="Ajustes de la agenda" data-t="Servicios, equipos, horario y permisos" style={ico}><Settings2 size={17} /></button>}
+        </header>
 
-          <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Profesional asignado</label>
-            {isAdmin ? (
-              <select value={profesionalId} onChange={e => setProfesionalId(e.target.value)} style={inputStyle}>
-                {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre} {u.apellido} — {u.especialidad || u.rol}</option>)}
-              </select>
-            ) : (
-              <div style={{ height: 40, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 7, background: 'var(--surface-2)', borderRadius: 10, border: '1px solid var(--line)', fontSize: 13.5, fontWeight: 500 }}>
-                {usuario.nombre} {usuario.apellido}
-                <span style={{ fontSize: 12, color: 'var(--ink-3)', fontWeight: 400 }}>(tú)</span>
-              </div>
-            )}
-          </div>
-
-          <div style={{ marginBottom: 16 }}>
-            <label style={labelStyle}>Paciente <span style={{ color: ROJO }}>*</span></label>
-            {pacienteSeleccionado ? (
-              <div style={{ background: '#EDF9F2', border: '1px solid #BCE3CE', borderRadius: 10, padding: '11px 13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                  <span style={{ display: 'inline-flex', color: VERDE, flexShrink: 0 }}><Check size={16} strokeWidth={2} /></span>
-                  <div style={{ minWidth: 0 }}>
-                    <p style={{ fontWeight: 600, fontSize: 13.5, margin: 0 }}>{pacienteSeleccionado.nombre} {pacienteSeleccionado.apellido}</p>
-                    <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: '2px 0 0' }}>{pacienteSeleccionado.historia_clinica} · CI {pacienteSeleccionado.cedula || '—'}</p>
-                  </div>
-                </div>
-                <button onClick={() => { setPacienteSeleccionado(null); setBusquedaPac(''); }} aria-label="Quitar paciente"
-                  style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(11,31,59,.06)', color: 'var(--ink-2)', border: 'none', borderRadius: 8, cursor: 'pointer', flexShrink: 0 }}>
-                  <X size={14} strokeWidth={2} />
-                </button>
-              </div>
-            ) : (
-              <div>
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                  <span style={{ position: 'absolute', left: 12, color: 'var(--ink-3)', display: 'flex', pointerEvents: 'none' }}>
-                    <Search size={15} strokeWidth={1.75} />
-                  </span>
-                  <input value={busquedaPac} onChange={e => buscarPaciente(e.target.value)}
-                    placeholder="Buscar por nombre, cédula o historia clínica"
-                    style={{ ...inputStyle, paddingLeft: 36 }} />
-                </div>
-                {buscando && <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: '7px 0 0' }}>Buscando…</p>}
-                {pacientes.length > 0 && !pacienteSeleccionado && (
-                  <div style={{ marginTop: 7, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 10, maxHeight: 200, overflowY: 'auto', boxShadow: '0 1px 2px rgba(11,31,59,.04), 0 14px 30px -18px rgba(11,31,59,.22)' }}>
-                    {pacientes.map((p, i) => (
-                      <div key={p.id} onClick={() => { setPacienteSeleccionado(p); setBusquedaPac(`${p.nombre} ${p.apellido}`); setPacientes([]); }}
-                        style={{ padding: '11px 13px', cursor: 'pointer', borderTop: i ? '1px solid var(--line-soft)' : 'none' }}
-                        onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-2)'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                        <p style={{ fontWeight: 600, fontSize: 13, margin: 0 }}>{p.nombre} {p.apellido}</p>
-                        <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: '2px 0 0' }}>{p.historia_clinica} · CI {p.cedula || '—'}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {busquedaPac.length > 2 && pacientes.length === 0 && !buscando && (
-                  <p style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 12, color: NARANJA, margin: '8px 0 0', lineHeight: 1.5 }}>
-                    <Info size={13} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 1 }} />
-                    Sin resultados. Puedes crear el paciente desde la sección Pacientes.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div style={{ marginBottom: 20 }}>
-            <label style={labelStyle}>Notas (opcional)</label>
-            <textarea value={notas} onChange={e => setNotas(e.target.value)} rows={2}
-              placeholder="Motivo de la cita, preparación especial…" style={areaStyle} />
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <button onClick={onClose} style={btnFantasma}>Cancelar</button>
-            <button onClick={guardar} disabled={guardando || !pacienteSeleccionado}
-              style={{ ...btnPrimario, opacity: (!pacienteSeleccionado || guardando) ? .55 : 1, cursor: (!pacienteSeleccionado || guardando) ? 'not-allowed' : 'pointer' }}>
-              {guardando ? 'Agendando…' : <><Calendar size={16} strokeWidth={1.75} /> Agendar cita</>}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Overlay>
-  );
-}
-
-// ─── MODAL EDITAR CITA ────────────────────────────────────────────────────────
-function ModalEditarCita({ cita, usuarios, onClose, onGuardado, onEliminar }) {
-  const [hora, setHora] = useState(cita.hora?.slice(0, 5) || '08:00');
-  const [duracion, setDuracion] = useState(String(cita.duracion || 60));
-  const [servicio, setServicio] = useState(cita.servicio || 'consulta_medica');
-  const [profesionalId, setProfesionalId] = useState(cita.profesional_id || '');
-  const [estado, setEstado] = useState(cita.estado || 'pendiente');
-  const [notas, setNotas] = useState(cita.notas || '');
-  const [guardando, setGuardando] = useState(false);
-  const [confirmEliminar, setConfirmEliminar] = useState(false);
-
-  const guardar = async () => {
-    setGuardando(true);
-    await supabase.from('citas').update({
-      hora, duracion: parseInt(duracion), servicio,
-      profesional_id: profesionalId || null,
-      estado, notas: notas || null,
-    }).eq('id', cita.id);
-    onGuardado();
-    setGuardando(false);
-  };
-
-  const paciente = cita.paciente;
-
-  return (
-    <Overlay>
-      <div style={{ background: 'var(--surface)', borderRadius: 18, width: '100%', maxWidth: 520, overflow: 'hidden', boxShadow: '0 40px 90px -30px rgba(11,31,59,.6)' }}>
-        <CabeceraModal titulo="Editar cita" onClose={onClose} />
-
-        <div style={{ padding: '20px 24px 24px' }}>
-          {paciente && (
-            <div style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', marginBottom: 18 }}>
-              <p style={{ fontWeight: 600, fontSize: 13.5, margin: 0 }}>{paciente.nombre} {paciente.apellido}</p>
-              <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: '3px 0 0' }}>{paciente.historia_clinica} · {cita.fecha}</p>
+        <div style={{ padding: '7px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5 }}>
+          {Object.entries(ESTADOS).map(([k, e]) => {
+            const off = ocultos.includes(k);
+            return (
+              <button type="button" key={k} aria-pressed={!off} data-t={`${e.n}: ${e.d}. Toca para ${off ? 'mostrar' : 'ocultar'}`} onClick={() => setOcultos(o => off ? o.filter(x => x !== k) : [...o, k])}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 24, padding: '0 8px 0 3px', border: '1px solid #E0E8F1', borderRadius: 14, background: '#fff', color: 'var(--ink)', fontSize: 12.5, opacity: off ? .5 : 1, cursor: 'pointer' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, borderRadius: 9, background: e.c, color: e.ct }}><e.I size={12} strokeWidth={2.2} /></span>
+                {e.n} <strong style={{ fontWeight: 600 }}>{propias.filter(c => c.tipo !== 'bloqueo' && c.estado === k).length}</strong>
+              </button>
+            );
+          })}
+          {cargando && <span style={{ fontSize: 12, color: '#5A6C81' }}>Actualizando…</span>}
+          {verTodo && (
+            <div role="group" aria-label="Qué agenda ver" style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+              {[['mio', 'Mi agenda'], ['todos', 'Todo el equipo']].map(([k, n]) => <button type="button" key={k} aria-pressed={alcance === k} onClick={() => { limpiar(); setAlcance(k); if (k === 'mio' && vista === 'equipo') setVista('prof'); if (k === 'todos' && !semana) setVista('prof'); }} style={{ ...chip(alcance === k), minHeight: 24 }}>{n}</button>)}
             </div>
           )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
-            <div>
-              <label style={labelStyle}>Hora</label>
-              <select value={hora} onChange={e => setHora(e.target.value)} style={inputStyle}>
-                {HORAS.map(h => <option key={h} value={h}>{h}</option>)}
-              </select>
+          {semana && todos && (
+            <div role="group" aria-label="Profesional" style={{ flex: '1 0 100%', display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {cat.usuarios.filter(u => (u.activo && ROLES_AGENDA.includes(u.rol)) || u.id === prof).map(u => <button type="button" key={u.id} aria-pressed={u.id === prof} onClick={() => { limpiar(); setProf(u.id); }} style={chip(u.id === prof)}>{corto(u)}</button>)}
             </div>
-            <div>
-              <label style={labelStyle}>Duración</label>
-              <select value={duracion} onChange={e => setDuracion(e.target.value)} style={inputStyle}>
-                {['30','45','60','90','120'].map(d => <option key={d} value={d}>{d} min</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={labelStyle}>Servicio</label>
-            <select value={servicio} onChange={e => setServicio(e.target.value)} style={inputStyle}>
-              {SERVICIOS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-          </div>
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={labelStyle}>Profesional</label>
-            <select value={profesionalId} onChange={e => setProfesionalId(e.target.value)} style={inputStyle}>
-              {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre} {u.apellido}</option>)}
-            </select>
-          </div>
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={labelStyle}>Estado</label>
-            <select value={estado} onChange={e => setEstado(e.target.value)} style={inputStyle}>
-              {ESTADOS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-          </div>
-
-          <div style={{ marginBottom: 20 }}>
-            <label style={labelStyle}>Notas</label>
-            <textarea value={notas} onChange={e => setNotas(e.target.value)} rows={2} style={areaStyle} />
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            {!confirmEliminar ? (
-              <button onClick={() => setConfirmEliminar(true)}
-                style={{ height: 36, padding: '0 13px', display: 'inline-flex', alignItems: 'center', gap: 7, background: ROJO + '0F', color: ROJO, border: 'none', borderRadius: 9, fontWeight: 500, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit' }}>
-                <Trash2 size={14} strokeWidth={1.75} /> Eliminar
-              </button>
-            ) : (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <span style={{ fontSize: 12.5, color: ROJO, fontWeight: 500 }}>¿Eliminar la cita?</span>
-                <button onClick={onEliminar}
-                  style={{ height: 32, padding: '0 12px', background: ROJO, color: '#fff', border: 'none', borderRadius: 9, fontWeight: 600, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit' }}>Sí</button>
-                <button onClick={() => setConfirmEliminar(false)}
-                  style={{ height: 32, padding: '0 12px', background: 'var(--surface)', color: 'var(--ink-2)', border: '1px solid var(--line)', borderRadius: 9, fontWeight: 500, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit' }}>No</button>
-              </div>
-            )}
-            <div style={{ display: 'flex', gap: 10, marginLeft: 'auto' }}>
-              <button onClick={onClose} style={btnFantasma}>Cancelar</button>
-              <button onClick={guardar} disabled={guardando} style={{ ...btnPrimario, opacity: guardando ? .6 : 1 }}>
-                {guardando ? 'Guardando…' : <><Save size={16} strokeWidth={1.75} /> Guardar</>}
-              </button>
-            </div>
-          </div>
+          )}
         </div>
+
+        {fallo && <p role="alert" style={{ margin: '0 16px 10px', padding: '8px 12px', borderRadius: 8, background: '#FDF0EE', color: '#8E1B1B' }}>{fallo} <button type="button" onClick={() => traer()} style={{ ...btn, height: 26, marginLeft: 8 }}>Reintentar</button></p>}
+
+        <div style={{ position: 'relative', padding: '0 16px 16px', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 }}>
+          <section aria-label="Calendario" style={{ flex: '999 1 480px', minWidth: 0, overflowX: 'auto', background: '#fff', border: '1px solid #E0E8F1', borderRadius: 12 }}>
+            <div style={{ position: 'relative', display: 'flex', minWidth: Math.max(300, cols.length * 122 + 48) }}>
+              <div style={{ flex: '0 0 48px', borderRight: '1px solid var(--line)' }}>
+                <div style={{ height: CAB, borderBottom: '1px solid var(--line)' }} />
+                {Array.from({ length: (fin - ini) / 60 }, (_, i) => <div key={i} style={{ height: ALTO, padding: '1px 6px 0 0', textAlign: 'right', fontSize: 11.5, color: '#5A6C81' }}>{aHora(ini + i * 60)}</div>)}
+              </div>
+              {cols.map(col => (
+                <div key={col.k} style={{ flex: '1 1 0', minWidth: 112, borderRight: '1px solid var(--line)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: CAB, padding: '0 8px', borderBottom: '1px solid var(--line)', background: col.hoy ? '#EFF6FC' : '#fff' }}>
+                    <span aria-hidden="true" className="ag-ini">{col.i}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="ag-una" style={{ fontSize: 12.5, fontWeight: 600, lineHeight: '16px' }}>{col.t}</div>
+                      <div className="ag-una" style={{ fontSize: 11.5, lineHeight: '15px', color: '#5A6C81' }}>{col.s}</div>
+                    </div>
+                  </div>
+                  <div style={{ position: 'relative', height: altoGrilla }}>
+                    {Array.from({ length: (fin - ini) / 30 }, (_, i) => {
+                      const h = aHora(ini + i * 30);
+                      return <button type="button" key={h} className="ag-slot" tabIndex={-1} aria-label={`Agendar ${col.t} a las ${h}`} onClick={() => abrirForm({ ...col.base, hora: h })} style={{ borderBottom: `1px ${i % 2 ? 'solid' : 'dotted'} var(--line)` }} />;
+                    })}
+                    {carriles(visibles.filter(col.es)).map(({ c, a, carril, de }) => {
+                      const e = estadoDe(c), dur = c.duracion || 60, alto = dur >= 45, bloqueo = c.tipo === 'bloqueo';
+                      const srv = cat.servicios.find(x => x.codigo === c.servicio)?.nombre || c.servicio;
+                      const nom = bloqueo ? c.notas || 'Bloqueado' : c.paciente ? `${c.paciente.nombre} ${c.paciente.apellido || ''}`.trim() : 'Sin paciente';
+                      const sub = bloqueo ? `${c.hora.slice(0, 5)} a ${finDe(c)}` : vista === 'equipo' ? corto(cat.usuarios.find(u => u.id === c.profesional_id)) : srv;
+                      const tacha = c.estado === 'no_asistio' || c.estado === 'cancelada';
+                      return (
+                        <button type="button" key={c.id} className="ag-cita" aria-label={`${nom}, ${bloqueo ? 'bloqueo' : `${srv}, ${e.n}`}, ${c.hora.slice(0, 5)}`} onClick={() => { setForm(null); setFicha(null); setSel(c.id === sel ? null : c.id); }}
+                          style={{ left: `calc(${100 * carril / de}% + 2px)`, width: `calc(${100 / de}% - 4px)`, top: px(a - ini) + 1, height: Math.max(14, px(dur) - 2), padding: alto ? (dur < 60 ? '0 5px' : '3px 5px') : '0 5px', outline: c.id === sel ? '2px solid var(--ink)' : undefined, background: e.bg, color: e.fg }}>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span className="ag-una" style={{ fontSize: 11.5, lineHeight: '16px', fontWeight: 600, textDecoration: tacha ? 'line-through' : 'none' }}>{alto || bloqueo ? nom : `${nom.split(' ')[0]} · ${vista === 'equipo' ? sub : srv}`}</span>
+                            {alto && <span className="ag-una" style={{ fontSize: 11, lineHeight: '14px' }}>{sub}</span>}
+                          </span>
+                          <span data-t={`${e.n}: ${e.d}`} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginTop: 1, width: 14, height: 14, borderRadius: 7, background: e.c, color: e.ct }}><e.I size={9} strokeWidth={2.4} /></span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              {cita && enCol >= 0 && !ficha && !form && (
+                <TarjetaCita cita={cita} cat={cat} alertas={alerta} pos={posTarjeta()} onEstado={cambiarEstado} onFicha={setFicha} onMover={() => mover(cita)} onQuitar={() => quitar(cita)} onCerrar={limpiar}
+                  onSesion={s => onAbrirPaciente(cita.paciente, tabDe(s), 'agenda')} />
+              )}
+            </div>
+          </section>
+          {form && <FormCita key={form.llave} inicial={form} cat={cat} usuario={usuario} todos={verTodo} onCerrar={limpiar} onFecha={setFecha} onListo={(f, msg) => { limpiar(); setFecha(f); avisar(msg); traer(true); }} />}
+        </div>
+
+        {cita && ficha && (
+          <FichaCita cita={cita} tabInicial={ficha} cat={cat} usuario={usuario} alertas={alerta} onEstado={cambiarEstado} onMover={() => mover(cita)} onProxima={() => proxima(cita)} onCerrar={() => setFicha(null)}
+            onSesion={s => cita.paciente && onAbrirPaciente(cita.paciente, tabDe(s), 'agenda')} onExpediente={() => onAbrirPaciente(cita.paciente, 'resumen', 'agenda')}
+            onCambio={(msg, cerrar) => { avisar(msg); if (cerrar) limpiar(); traer(true); }} />
+        )}
+        {ajustes && <AjustesAgenda cat={cat} onCerrar={() => setAjustes(false)} onCambio={traerCatalogo} />}
+        {toast && <div role="status" style={{ position: 'fixed', zIndex: 2500, left: '50%', bottom: 20, transform: 'translateX(-50%)', maxWidth: '90%', padding: '10px 16px', borderRadius: 10, background: toast.mal ? '#8E1B1B' : 'var(--ink)', color: '#fff' }}>{toast.msg}</div>}
       </div>
-    </Overlay>
+    </Leyendas>
   );
 }
