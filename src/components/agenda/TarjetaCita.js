@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { AlertTriangle, FileText, Pencil, Sparkles, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, FileText, Pencil, Sparkles, Trash2, X } from 'lucide-react';
 import { corto, ESTADOS, finDe, precio, telWhatsapp } from '../../lib/agenda';
 import { formato } from '../../lib/fecha';
 import { btnWa } from './piezas';
@@ -50,13 +50,14 @@ const mini = { display: 'inline-flex', alignItems: 'center', justifyContent: 'ce
 const accion = { flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, height: 28, padding: 0, border: 'none', borderRadius: 6, background: '#F1F5FA', color: 'var(--ink)', fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' };
 
 // ── Tarjeta junto a la cita ───────────────────────────────────────────
-export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha, onSesion, onMover, onPasar, onQuitar, onCerrar }) {
+export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha, onSesion, onMover, onPasar, onQuitar, onBorrar, onCerrar }) {
+  const [confirma, setConfirma] = useState(false);
   const s = cat.servicios.find(x => x.codigo === cita.servicio);
   const google = cita.tipo === 'google', bloqueo = google || cita.tipo === 'bloqueo';
   const p = cita.paciente;
   // Si el calendario está desplazado (celular), trae la tarjeta completa a la vista.
   const caja = useRef(null);
-  useEffect(() => { caja.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [cita.id]);
+  useEffect(() => { caja.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); setConfirma(false); }, [cita.id]);
   return (
     <aside ref={caja} aria-label="Resumen de la cita" className="ag-pop" style={pos}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -66,6 +67,7 @@ export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha
         </div>
         {!bloqueo && p && <BotonWhatsapp cita={cita} servicio={s} />}
         {!google && <button type="button" onClick={onMover} aria-label="Cambiar horario" data-t="Cambiar fecha, hora o profesional" style={mini}><Pencil size={14} /></button>}
+        {!bloqueo && onBorrar && <button type="button" onClick={() => setConfirma(true)} aria-label="Borrar cita" data-t="Borrar la cita de la app y de Google" style={{ ...mini, color: '#A01C1C' }}><Trash2 size={14} /></button>}
         <button type="button" onClick={onCerrar} aria-label="Cerrar" data-t="Cerrar" style={mini}><X size={14} /></button>
       </div>
       <div style={{ color: '#46596F' }}>
@@ -78,7 +80,13 @@ export default function TarjetaCita({ cita, cat, alertas, pos, onEstado, onFicha
       {google ? <>
         <span style={{ fontSize: 11.5, lineHeight: 1.4, color: '#46596F' }}>{cita.ocupa ? 'Anotado en Google Calendar.' : 'Anotado en Google; no ocupa el horario.'}</span>
         <button type="button" onClick={onPasar} data-t="Elegir el paciente y el servicio para tenerla completa en la app" style={{ ...accion, flex: 'none' }}>Convertir en cita</button>
-      </> : bloqueo ? <button type="button" onClick={onQuitar} style={{ ...accion, flex: 'none', background: '#FDF0EE', color: '#A01C1C' }}>Quitar bloqueo</button> : <>
+      </> : bloqueo ? <button type="button" onClick={onQuitar} style={{ ...accion, flex: 'none', background: '#FDF0EE', color: '#A01C1C' }}>Quitar bloqueo</button> : confirma ? <>
+        <span role="alert" style={{ fontSize: 12, lineHeight: '20px', color: '#8E1B1B' }}>¿Borrarla del todo? No se puede deshacer.</span>
+        <div style={{ display: 'flex', gap: 5 }}>
+          <button type="button" onClick={onBorrar} style={{ ...accion, background: '#A01C1C', color: '#fff' }}>Sí, borrar</button>
+          <button type="button" onClick={() => setConfirma(false)} style={accion}>No</button>
+        </div>
+      </> : <>
         <Estados cita={cita} onEstado={onEstado} />
         <div style={{ display: 'flex', gap: 5 }}>
           <button type="button" onClick={() => onFicha('cita')} data-t="Ver la ficha de la cita" style={accion}><FileText size={13} />Ficha</button>

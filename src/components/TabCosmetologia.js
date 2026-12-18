@@ -22,7 +22,14 @@ const B = {
   green: '#1A7A4A', red: '#B02020', orange: '#C25A00', gold: '#C9A86A',
 };
 const FUENTE = "'Poppins', system-ui, sans-serif";
-const ZONAS = ['Abdomen', 'Glúteos', 'Brazos', 'Piernas', 'Espalda', 'Cuerpo completo', 'Otra'];
+const ZONAS = ['Abdomen', 'Brazos', 'Piernas', 'Muslos internos', 'Glúteos', 'Espalda', 'Rostro', 'Papada', 'Cuello', 'Cuero cabelludo', 'Cuerpo completo'];
+// "ABDOMEN + BRAZOS + MAMAS" → zonas marcadas [Abdomen, Brazos] y otra "MAMAS".
+// Si se marca una zona que ya venía escrita distinto, no se pierde: queda en "otra".
+const leerZonas = txt => {
+  const partes = (txt || '').split('+').map(x => x.trim()).filter(Boolean);
+  const marca = p => ZONAS.find(z => z.toLowerCase() === p.toLowerCase());
+  return [partes.map(marca).filter(Boolean), partes.filter(p => !marca(p)).join(' + ')];
+};
 const fmtDate = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es-EC', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
 export default function TabCosmetologia({ paciente, usuario }) {
@@ -158,10 +165,10 @@ export default function TabCosmetologia({ paciente, usuario }) {
 
 // ── MODAL NUEVA / EDITAR SESIÓN ──────────────────────────────────────────────
 function ModalSesion({ paciente, usuario, tratamientos, sesion, onClose, onGuardado }) {
-  const [tratamientoId, setTratamientoId] = useState(sesion?.tratamiento_id || tratamientos[0]?.id || '');
+  const [tratamientoId, setTratamientoId] = useState(sesion?.tratamiento_id || '');
   const [fecha, setFecha] = useState(sesion?.fecha || hoyEC());
-  const [zona, setZona] = useState(sesion?.zona_tratada || '');
-  const [zonaOtra, setZonaOtra] = useState('');
+  const [zonas, setZonas] = useState(() => leerZonas(sesion?.zona_tratada)[0]);
+  const [zonaOtra, setZonaOtra] = useState(() => leerZonas(sesion?.zona_tratada)[1]);
   const [parametros, setParametros] = useState(sesion?.parametros || '');
   const [duracion, setDuracion] = useState(sesion?.duracion_min || '');
   const [sesionNum, setSesionNum] = useState(sesion?.sesion_numero || '');
@@ -170,11 +177,14 @@ function ModalSesion({ paciente, usuario, tratamientos, sesion, onClose, onGuard
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
-  const zonaEsOtra = zona === 'Otra';
-  const zonaFinal = zonaEsOtra ? zonaOtra : zona;
+  const zonaFinal = [...zonas, zonaOtra.trim()].filter(Boolean).join(' + ');
+  // Una sesión vieja puede ser de un tratamiento que ya no está activo: se muestra igual.
+  const opciones = sesion && !tratamientos.some(t => t.id === sesion.tratamiento_id)
+    ? [{ id: sesion.tratamiento_id, ...sesion.tratamientos_cosmetologia }, ...tratamientos] : tratamientos;
+  const ficha = on => ({ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 32, padding: '4px 11px', border: `1px solid ${on ? B.gold : B.grayMd}`, borderRadius: 9, background: on ? B.gold + '2E' : B.white, color: B.navy, fontSize: 12.5, fontWeight: on ? 600 : 400, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' });
 
   const guardar = async () => {
-    if (!tratamientoId) { setError('Selecciona un tratamiento'); return; }
+    if (!tratamientoId) { setError('Elige qué servicio se hizo'); return; }
     setGuardando(true);
     setError('');
     const registro = {
@@ -200,7 +210,7 @@ function ModalSesion({ paciente, usuario, tratamientos, sesion, onClose, onGuard
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(11,31,59,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: 16, fontFamily: FUENTE, color: B.navy }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{ background: 'white', borderRadius: 18, width: '100%', maxWidth: 560, maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 40px 90px -30px rgba(11,31,59,.6)' }}>
+      <div style={{ background: 'white', borderRadius: 18, width: '100%', maxWidth: 620, maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 40px 90px -30px rgba(11,31,59,.6)' }}>
         <div style={{ background: 'linear-gradient(180deg,#14355F,#0B1F3B)', padding: '18px 22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, zIndex: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <span style={{ width: 32, height: 32, borderRadius: 9, background: 'rgba(201,168,106,.28)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -218,23 +228,20 @@ function ModalSesion({ paciente, usuario, tratamientos, sesion, onClose, onGuard
         <div style={{ padding: 22 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px 16px' }}>
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={labelStyle}>Tratamiento *</label>
-              <select value={tratamientoId} onChange={e => setTratamientoId(e.target.value)} style={inputStyle}>
-                {tratamientos.map(t => <option key={t.id} value={t.id}>{t.icono} {t.nombre}</option>)}
-              </select>
+              <span style={labelStyle}>¿Qué servicio se hizo? *</span>
+              <div role="group" aria-label="Servicio" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {opciones.map(t => <button type="button" key={t.id} aria-pressed={tratamientoId === t.id} onClick={() => { setTratamientoId(t.id); setError(''); }} style={ficha(tratamientoId === t.id)}><span aria-hidden="true">{t.icono}</span>{t.nombre}</button>)}
+              </div>
             </div>
             <div><label style={labelStyle}>Fecha *</label><input type="date" value={fecha} onChange={e => setFecha(e.target.value)} style={inputStyle} /></div>
             <div><label style={labelStyle}>Duración (min)</label><input type="number" min="0" value={duracion} onChange={e => setDuracion(e.target.value)} placeholder="Ej: 30" style={inputStyle} /></div>
-            <div>
-              <label style={labelStyle}>Zona tratada</label>
-              <select value={zona} onChange={e => setZona(e.target.value)} style={inputStyle}>
-                <option value="">— Seleccionar —</option>
-                {ZONAS.map(z => <option key={z} value={z}>{z}</option>)}
-              </select>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <span style={labelStyle}>Zonas tratadas (puedes marcar varias)</span>
+              <div role="group" aria-label="Zonas" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                {ZONAS.map(z => <button type="button" key={z} aria-pressed={zonas.includes(z)} onClick={() => setZonas(l => l.includes(z) ? l.filter(x => x !== z) : [...l, z])} style={ficha(zonas.includes(z))}>{z}</button>)}
+              </div>
+              <input aria-label="Otra zona" value={zonaOtra} onChange={e => setZonaOtra(e.target.value)} placeholder="Otra zona" style={inputStyle} />
             </div>
-            {zonaEsOtra && (
-              <div><label style={labelStyle}>Especificar zona</label><input value={zonaOtra} onChange={e => setZonaOtra(e.target.value)} placeholder="Ej: Papada" style={inputStyle} /></div>
-            )}
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={labelStyle}>Parámetros del equipo</label>
               <input value={parametros} onChange={e => setParametros(e.target.value)} placeholder="Ej: Programa 3, intensidad 70%" style={inputStyle} />

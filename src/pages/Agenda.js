@@ -165,8 +165,8 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
   };
   const quitar = async c => {
     const { data, error } = await supabase.from('citas').delete().eq('id', c.id).select('id');
-    if (error || !data?.length) return avisar(error ? error.message : 'No tienes permiso para quitar este bloqueo.', true);
-    limpiar(); avisar('Bloqueo quitado'); return traer(true);
+    if (error || !data?.length) return avisar(error ? error.message : 'No tienes permiso para borrarla.', true);
+    limpiar(); avisar(c.tipo === 'bloqueo' ? 'Bloqueo quitado' : 'Cita borrada'); return traer(true);
   };
   const paso = n => {
     limpiar();
@@ -276,7 +276,7 @@ export default function Agenda({ usuario, onAbrirPaciente }) {
                 </div>
               ))}
               {cita && enCol >= 0 && !ficha && !form && (
-                <TarjetaCita cita={cita} cat={cat} alertas={alerta} pos={posTarjeta()} onEstado={cambiarEstado} onFicha={setFicha} onMover={() => mover(cita)} onPasar={() => pasar(cita)} onQuitar={() => quitar(cita)} onCerrar={limpiar}
+                <TarjetaCita cita={cita} cat={cat} alertas={alerta} pos={posTarjeta()} onEstado={cambiarEstado} onFicha={setFicha} onMover={() => mover(cita)} onPasar={() => pasar(cita)} onQuitar={() => quitar(cita)} onBorrar={usuario.rol === 'admin' ? () => quitar(cita) : null} onCerrar={limpiar}
                   onSesion={s => onAbrirPaciente(cita.paciente, tabDe(s), 'agenda')} />
               )}
             </div>
